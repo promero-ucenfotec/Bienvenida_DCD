@@ -96,12 +96,17 @@ export async function library(root) {
     const left = (s) => { if (!s.ended) return 'Abierta'; const d = Math.ceil((purgeDate(s) - Date.now()) / 864e5); return d <= 1 ? 'Se borra hoy' : `Se borra en ${d} días`; };
     const [list, sessions, projects] = await Promise.all([store.listPresentations(), store.listSessions(), store.listProjects()]);
     live.hidden = !sessions.length;
-    put(live, h('h2', 'Salas y registros'), h('p.live-note', `Los datos de participación se borran solos ${KEEP_DAYS} días después de terminar la sala. Descargá el Excel antes si necesitás conservarlos; las presentaciones no se tocan.`), h('div.live-list', sessions.map((s) => h('div.live-row', { class: s.ended ? 'closed' : '' },
+    put(live, h('h2', 'Salas y registros'), h('p.live-note', `Los datos de participación se borran solos ${KEEP_DAYS} días después de terminar la sala. Descargá el Excel antes si necesitás conservarlos, o borralos de una vez con la ×. Las presentaciones no se tocan.`), h('div.live-list', sessions.map((s) => h('div.live-row', { class: s.ended ? 'closed' : '' },
       h('span.live-dot'), h('b.live-code', s.code.slice(0, 3) + ' ' + s.code.slice(3)), h('span.live-title', s.title || 'Sin título'),
       h('span.live-date', left(s)),
       !s.ended && h('a.btn.soft.small', { href: '#/host/' + s.code }, 'Entrar a presentar'),
       h('button.btn.ghost.small', { onclick: () => downloadResults(s.code) }, icon('down', 16), 'Descargar resultados'),
-      !s.ended && h('button.btn.ghost.small', { onclick: async () => { await store.endSession(s.code).catch(() => {}); load(); } }, 'Cerrar sala')))));
+      !s.ended && h('button.btn.ghost.small', { onclick: async () => { await store.endSession(s.code).catch(() => {}); load(); } }, 'Cerrar sala'),
+      h('button.icon-btn.live-x', { title: 'Borrar ahora esta sala y sus registros', 'aria-label': 'Borrar sala', onclick: async () => {
+        if (!(await confirmBox(`¿Borrar ahora la sala ${s.code.slice(0, 3)} ${s.code.slice(3)}?`, 'Se eliminan los participantes y sus respuestas de esta sala. La presentación no se borra. Esta acción no se puede deshacer.', 'Borrar'))) return;
+        try { await store.deleteSession(s.code); toast('Sala borrada', 'ok'); } catch { toast('No se pudo borrar la sala.', 'err'); }
+        load();
+      } }, icon('x', 18))))));
 
     const known = new Set(projects.map((x) => x.id)), loose = list.filter((p) => !known.has(p.project_id));
     const grid = (items, empty) => h('div.lib-grid', items.length ? items.map((p) => card(p, projects)) : h('p.proj-empty', empty));

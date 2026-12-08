@@ -257,7 +257,10 @@ export async function exportDeckPdf(src, onProgress) {
 // Descarga un archivo con el nombre indicado, también en celulares.
 export async function saveFile(src, filename, type) {
   const blob = await fetch(src).then((r) => { if (!r.ok) throw new Error('descarga'); return r.blob(); });
-  const url = URL.createObjectURL(type ? new Blob([blob], { type }) : blob);
+  saveBlob(type ? new Blob([blob], { type }) : blob, filename);
+}
+export function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

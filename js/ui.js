@@ -34,6 +34,7 @@ const P = {
   chart: 'M5 20V10M12 20V4M19 20v-7',
   trophy: 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v1a3 3 0 0 0 4 3M16 6h4v1a3 3 0 0 1-4 3M12 13v4M8 20h8',
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  turn: 'M3 12a9 9 0 0 1 15.5-6.2M21 4v4h-4M21 12a9 9 0 0 1-15.5 6.2M3 20v-4h4M9 9h6v6H9z',
   out: 'M15 4h4v16h-4M10 8l4 4-4 4M14 12H4',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   stop: 'M6 6h12v12H6z',
@@ -95,6 +96,9 @@ export function shuffled(n, seed) {
   return idx;
 }
 
+// Con la vista horizontal girada, un desplazamiento en pantalla se traduce a las coordenadas de la página.
+export const toLocal = (x, y) => (document.documentElement.classList.contains('td-turn') ? [y, -x] : [x, y]);
+
 // Lista reordenable con mouse o dedo. onDrop recibe el orden final de los data-key.
 export function sortable(list, { handle, onDrop } = {}) {
   list.addEventListener('pointerdown', (e) => {
@@ -107,7 +111,8 @@ export function sortable(list, { handle, onDrop } = {}) {
     const place = (ev) => {
       item.style.transform = '';
       const r = item.getBoundingClientRect();
-      item.style.transform = `translate(${ev.clientX - ox - r.left}px,${ev.clientY - oy - r.top}px)`;
+      const [x, y] = toLocal(ev.clientX - ox - r.left, ev.clientY - oy - r.top);
+      item.style.transform = `translate(${x}px,${y}px)`;
     };
     const move = (ev) => {
       if (!moving) {

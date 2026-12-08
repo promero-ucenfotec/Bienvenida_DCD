@@ -141,6 +141,7 @@ function demoStore() {
     },
     async setState(code, state) { const s = db.sessions[code]; if (s) mut(['sessions', code], { ...s, state: clone(state) }); },
     async endSession(code) { const s = db.sessions[code]; if (s && !s.ended) mut(['sessions', code], { ...s, ended: true, ended_at: new Date().toISOString() }); },
+    async deleteSession(code) { mut(['players', code], undefined); mut(['answers', code], undefined); mut(['sessions', code], undefined); },
 
     async join(code, name, email) { const old = db.players[code]?.[myUid()]; mut(['players', code, myUid()], { seen: [], joined_at: new Date().toISOString(), ...old, uid: myUid(), name, email }); },
     async markSeen(code, seen) { const old = db.players[code]?.[myUid()]; if (old) mut(['players', code, myUid()], { ...old, seen }); },
@@ -291,6 +292,8 @@ function supaStore() {
       ok(await sb.from('sessions').update({ state }).eq('code', code));
     },
     async endSession(code) { ok(await sb.from('sessions').update({ ended: true, ended_at: new Date().toISOString() }).eq('code', code).eq('ended', false)); },
+    // Borra la sala con sus participantes y respuestas (se eliminan en cascada); la presentación no se toca.
+    async deleteSession(code) { ok(await sb.from('sessions').delete().eq('code', code)); },
 
     async join(code, name, email) { ok(await sb.rpc('join_session', { p_code: code, p_uid: myUid(), p_name: name, p_email: email })); },
     async markSeen(code, seen) { ok(await sb.rpc('mark_seen', { p_code: code, p_uid: myUid(), p_seen: seen })); },

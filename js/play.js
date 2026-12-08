@@ -2,7 +2,7 @@
 import { store, myUid, box } from './store.js';
 import { h, put, icon, toast, fmt } from './ui.js';
 import { TYPES, INTRO, player, solution, problem, isContent, introSecs } from './activities.js';
-import { DeckFrame, rangeOf, printDeck, saveFile } from './web.js';
+import { DeckFrame, rangeOf, exportDeckPdf, saveFile, saveBlob } from './web.js';
 
 export async function play(root, code) {
   const name = box.getItem('pulso.name'), email = box.getItem('pulso.email');
@@ -22,27 +22,18 @@ export async function play(root, code) {
   const deckBox = h('div.p-deck'), decks = new Map();
   // Pantalla completa: en Android permite fijar el celular en horizontal mientras se ven diapositivas.
   // En iPhone el navegador no la ofrece y todo se mantiene en vertical.
-  // Donde el navegador no la ofrece (iPhone y navegadores dentro de otras aplicaciones), se usa un modo ampliado:
-  // la diapositiva ocupa toda la pantalla y, con el celular en vertical, se gira para leerse de lado.
-  const de = document.documentElement;
-  const realFull = !!(de.requestFullscreen || de.webkitRequestFullscreen);
-  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
-  let zoom = false;
-  const isFull = () => zoom || !!fsEl();
-  const ios = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
-  async function toggleFull() {
-    if (zoom) { zoom = false; return onFull(); }
-    if (fsEl()) { try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* */ } return; }
-    if (realFull) {
-      try { await (de.requestFullscreen ? de.requestFullscreen({ navigationUI: 'hide' }) : de.webkitRequestFullscreen()); return; } catch { /* se usa el modo ampliado */ }
-    }
-    zoom = true; onFull();
-    if (ios && !standalone && !sessionStorage.getItem('td-ios-tip')) { sessionStorage.setItem('td-ios-tip', '1'); toast('Para ocultar también la barra del navegador: Compartir → «Agregar a inicio» y abrí TeachDeck desde ese ícono.'); }
+  // Vista horizontal opcional: toda la página (diapositivas y actividades) se acomoda de lado.
+  // Si el celular está en vertical, la página se gira; así no hace falta activar la rotación automática.
+  let land = localStorage.getItem('td-land') === '1';
+  const portrait = matchMedia('(orientation: portrait)');
+  const fit = () => { document.documentElement.classList.toggle('td-turn', land && portrait.matches); };
+  function toggleLand() {
+    land = !land; localStorage.setItem('td-land', land ? '1' : '0'); onLand();
+    if (land) toast(portrait.matches ? 'Girá el celular de lado para ver todo en horizontal' : 'Vista horizontal activada');
   }
-  const fullBtn = h('button.p-full', { type: 'button', title: 'Pantalla completa', onclick: toggleFull }, icon('expand', 18));
-  const zoomX = h('button.p-zoom-x', { type: 'button', title: 'Salir de pantalla completa', onclick: toggleFull }, icon('collapse', 20));
-  const shell = h('div.play', h('header.p-top', h('span.p-name', name), h('span.p-top-r', fullBtn, h('span.p-score', scoreEl, ' pts'))), deckBox, body, nav, zoomX);
+  const landBtn = h('button.p-full', { type: 'button', onclick: toggleLand });
+  const zoomX = h('button.p-zoom-x', { type: 'button', title: 'Volver a la vista vertical', onclick: toggleLand }, icon('collapse', 20));
+  const shell = h('div.play', h('header.p-top', h('span.p-name', name), h('span.p-top-r', landBtn, h('span.p-score', scoreEl, ' pts'))), deckBox, body, nav, zoomX);
   root.append(shell);
   const deckOf = (it) => {
     const src = it.data.src;
@@ -56,8 +47,6 @@ export async function play(root, code) {
     const content = !browse && !!it && (it.type === 'web' || it.type === 'slide') && state.phase === 'slide';
     shell.classList.toggle('deck-mode', live);
     shell.classList.toggle('slide-mode', content && it.type === 'slide');
-    // En pantalla completa, las diapositivas se ven en horizontal y las actividades vuelven a la orientación libre.
-    if (fsEl() && screen.orientation?.lock) { if (content) screen.orientation.lock('landscape').catch(() => {}); else try { screen.orientation.unlock(); } catch { /* */ } }
     for (const f of decks.values()) f.show(live && f.src === it.data.src);
     if (!live) return;
     const f = deckOf(it), { from, to } = rangeOf(it, f.info?.n || it.data.n), s = state.sub || { i: from, step: 0 };
@@ -110,9 +99,8 @@ export async function play(root, code) {
   }
 
   // Las presentaciones HTML no se descargan en los celulares: se indica qué muestra la pantalla principal.
-  const fullTip = () => (isFull() ? null : h('div.p-rotate', h('span.p-rotate-ic', { 'aria-hidden': 'true' }),
-    h('span', h('b', 'Ver en pantalla completa'), ' para que las diapositivas ocupen todo el celular, en horizontal.'),
-    h('button.btn.primary.small', { type: 'button', onclick: toggleFull }, 'Activar')));
+  // Sugerencia discreta: solo aparece en la sala de espera y mientras la vista horizontal no esté activa.
+  const landTip = () => (land ? null : h('button.p-land-tip', { type: 'button', onclick: toggleLand }, h('span.p-rotate-ic', { 'aria-hidden': 'true' }), 'Ver todo en horizontal'));
   function webCard(it, sub) {
     const n = it.data.n, { from, to } = rangeOf(it, n), i = sub ? Math.max(from, Math.min(sub.i, to)) : null;
     return h('div.p-wait.p-web', h('div.p-badge', icon('web', 34)), h('h2', 'Mirá la pantalla principal'), h('p', it.data.name || 'Presentación'),
@@ -128,9 +116,11 @@ export async function play(root, code) {
       hasSlides && h('button.btn.primary.big.pdf-btn', { onclick: (e) => downloadPdf(e.currentTarget) }, icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : 'Descargar las diapositivas en PDF')),
       decksToPrint.map((d) => {
         const nm = d.data.name || 'Presentación', file = nm.replace(/[\\/:*?"<>|#&']+/g, ' ').replace(/\s+/g, ' ').trim() || 'Presentación';
-        const busy = async (btn, fn) => { const lbl = btn.querySelector('span'), was = lbl.textContent; btn.disabled = true; lbl.textContent = 'Descargando…'; try { await fn(); } catch { toast('No se pudo descargar. Revisá tu conexión.', 'err'); } lbl.textContent = was; btn.disabled = false; };
+        const busy = async (btn, fn) => { const lbl = btn.querySelector('span'), was = lbl.textContent; btn.disabled = true; lbl.textContent = 'Descargando…'; try { await fn(lbl); } catch { toast('No se pudo descargar. Revisá tu conexión.', 'err'); } lbl.textContent = was; btn.disabled = false; };
+        // Si el PDF no quedó guardado desde el editor, se arma aquí mismo y se descarga igual, sin imprimir.
+        const makeHere = async (lbl) => saveBlob(await exportDeckPdf(d.data.src, (i, n) => { lbl.textContent = `Preparando el PDF… ${i} de ${n}`; }), file + '.pdf');
         return [
-          h('button.btn.primary.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, () => (d.data.pdf ? saveFile(d.data.pdf, file + '.pdf', 'application/pdf') : printDeck(d.data.src, nm))) },
+          h('button.btn.primary.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, (lbl) => (d.data.pdf ? saveFile(d.data.pdf, file + '.pdf', 'application/pdf').catch(() => makeHere(lbl)) : makeHere(lbl))) },
             icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : `Descargar «${nm}» en PDF`)),
           h('button.btn.soft.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, () => saveFile(d.data.src, file + '.html', 'text/html')) },
             icon('web', 18), h('span', 'Descargar la versión animada (HTML)'))];
@@ -179,7 +169,7 @@ export async function play(root, code) {
       const sol = TYPES[it.type].scored && solution(it);
       return set(h('span.p-past', 'Repaso'), h('h2.p-q', it.data.q), verdict(it, mine[it.id]), sol && h('div.p-sol', h('p.eyebrow', 'Respuesta correcta'), sol));
     }
-    if (state.phase === 'lobby') return set(wait(`¡Ya estás dentro, ${name.split(' ')[0]}!`, 'La presentación empieza en un momento.', 'check'), fullTip());
+    if (state.phase === 'lobby') return set(wait(`¡Ya estás dentro, ${name.split(' ')[0]}!`, 'La presentación empieza en un momento.', 'check'), landTip());
     if (state.phase === 'board' || state.phase === 'end') {
       const r = state.board?.ranks?.[uid], end = state.phase === 'end';
       return set(h('div.p-wait.rank', !r && h('p.eyebrow', end ? 'Resultado final' : 'Clasificación'),
@@ -189,8 +179,8 @@ export async function play(root, code) {
     }
     if (!item) return set(wait('Un momento', 'Quien presenta está preparando lo siguiente.', 'clock'));
     markSeen(item.id);
-    if (item.type === 'slide') return set(h('div.p-slide', h('img', { src: item.data.src, alt: 'Diapositiva actual' })), fullTip());
-    if (item.type === 'web') return set(h('p.p-deck-cap', item.data.name || 'Presentación'), fullTip());
+    if (item.type === 'slide') return set(h('div.p-slide', h('img', { src: item.data.src, alt: 'Diapositiva actual' })));
+    if (item.type === 'web') return set(h('p.p-deck-cap', item.data.name || 'Presentación'));
     if (state.phase === 'intro') {
       // La cuenta usa el reloj del celular desde que llega el aviso, por si la hora no coincide con la de quien presenta.
       const total = state.introSecs || introSecs(item), end = Date.now() + Math.min(total, Math.max(1, ((state.introEnds || 0) - Date.now()) / 1000)) * 1000;
@@ -235,9 +225,14 @@ export async function play(root, code) {
   }
 
   items.forEach((it) => { if (it.type === 'web') deckOf(it); });
-  function onFull() { shell.classList.toggle('zoom', zoom); put(fullBtn, icon(isFull() ? 'collapse' : 'expand', 18)); shown = ''; draw(); }
-  document.addEventListener('fullscreenchange', onFull);
-  document.addEventListener('webkitfullscreenchange', onFull);
+  function onLand() {
+    shell.classList.toggle('land', land); fit();
+    landBtn.title = land ? 'Volver a la vista vertical' : 'Ver todo en horizontal';
+    landBtn.classList.toggle('on', land); put(landBtn, icon('turn', 18));
+    for (const f of decks.values()) f.show(f.el.classList.contains('on'));
+    shown = ''; draw();
+  }
+  portrait.addEventListener('change', onLand);
   const un = store.watchSession(code, async (s) => {
     const prev = state; state = s;
     if (s.iv !== iv || (s.itemId && !items.some((i) => i.id === s.itemId))) { iv = s.iv; const snap = () => JSON.stringify(items.find((i) => i.id === s.itemId)); const was = snap(); await loadItems().catch(() => {}); if (snap() !== was) shown = ''; }
@@ -246,6 +241,6 @@ export async function play(root, code) {
     if (browse && s.itemId !== prev.itemId && nowItem && !isContent(nowItem)) { browse = null; toast('Empezó una actividad nueva'); }
     draw();
   });
-  draw();
-  return () => { un(); clearInterval(tick); decks.forEach((f) => f.destroy()); document.removeEventListener('fullscreenchange', onFull); document.removeEventListener('webkitfullscreenchange', onFull); if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); };
+  onLand();
+  return () => { un(); clearInterval(tick); decks.forEach((f) => f.destroy()); portrait.removeEventListener('change', onLand); document.documentElement.classList.remove('td-turn'); };
 }

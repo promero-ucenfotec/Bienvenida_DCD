@@ -307,6 +307,8 @@ export async function editor(root, pid) {
   }
   // Convierte la presentación HTML en PDF una sola vez y lo guarda para todos los bloques del mismo archivo.
   const converting = new Set();
+  // Las presentaciones HTML subidas antes de esta función reciben su PDF apenas se abre el editor.
+  setTimeout(() => { [...new Set(items.filter((x) => x.type === 'web' && x.data?.src && !x.data.pdf).map((x) => x.data.src))].reduce((p, src) => p.then(() => makePdf(src)), Promise.resolve()); }, 1200);
   async function makePdf(src) {
     if (converting.has(src)) return;
     converting.add(src); if (sel()?.data?.src === src) drawSide();

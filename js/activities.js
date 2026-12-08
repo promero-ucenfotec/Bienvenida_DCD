@@ -1,5 +1,5 @@
 // Tipos de actividad: datos iniciales, formulario de edición, vista de pantalla y vista de participante.
-import { h, put, icon, shape, shuffled, seeded, norm, sortable } from './ui.js';
+import { h, put, icon, shape, shuffled, seeded, norm, sortable, toLocal } from './ui.js';
 
 const pairsSeed = () => [{ a: '', b: '' }, { a: '', b: '' }, { a: '', b: '' }];
 export const TYPES = {
@@ -360,7 +360,8 @@ export function player(item, ctx) {
         if (lock) return; lock = true;
         if (o.k === x.ok) {
           const a = me.getBoundingClientRect(), b = pad.getBoundingClientRect();
-          me.style.setProperty('--dx', `${b.left + b.width / 2 - a.left - a.width / 2}px`); me.style.setProperty('--dy', `${b.top + b.height / 2 - a.top - a.height / 2}px`);
+          const [dx, dy] = toLocal(b.left + b.width / 2 - a.left - a.width / 2, b.top + b.height / 2 - a.top - a.height / 2);
+          me.style.setProperty('--dx', `${dx}px`); me.style.setProperty('--dy', `${dy}px`);
           me.classList.add('hop'); pad.classList.add('good'); ok++;
         } else { pad.classList.add('sink'); me.classList.add('oops'); lives--; }
         ctx.submit({ ok, n, k: i + 1, done: i + 1 >= n || lives <= 0 }, ok / n);

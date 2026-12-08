@@ -48,9 +48,9 @@ El botón **Excel** de la sala, o **Descargar resultados** en la biblioteca, gen
 
 Los datos de participación de cada sala (nombres, correos, respuestas y puntos) se borran solos 3 días después de terminarla; una sala que nunca se terminó se borra a los 7 días de abierta. Las presentaciones y los proyectos se conservan. Los plazos se cambian en `js/store.js` y en la tarea programada de `supabase/schema.sql`.
 
-Al terminar la sesión, cada participante puede descargar la presentación en PDF desde su dispositivo. Las diapositivas en PDF se arman en el celular. Cada presentación HTML se convierte a PDF una sola vez en el editor, apenas se sube (cada diapositiva en su estado final), y ese archivo queda guardado; si hace falta, el botón «Volver a generar» lo rehace. Además, se ofrece descargar la versión animada en HTML.
+Al terminar la sesión, cada participante puede descargar la presentación en PDF desde su dispositivo. Las diapositivas en PDF se arman en el celular. Cada presentación HTML se convierte a PDF una sola vez en el editor, apenas se sube (cada diapositiva en su estado final), y ese archivo queda guardado; si hace falta, el botón «Volver a generar» lo rehace. Si una presentación todavía no tiene su PDF, el celular del participante lo arma en el momento y lo descarga igual, sin pasar por imprimir. Además, se ofrece descargar la versión animada en HTML.
 
-En el celular, el botón de pantalla completa hace que las diapositivas ocupen toda la pantalla. En Android usa la pantalla completa del navegador y fija la vista en horizontal; al empezar una actividad la orientación vuelve a quedar libre. En iPhone (y en navegadores dentro de otras aplicaciones) se activa un modo ampliado: la diapositiva cubre la pantalla y, si el celular está en vertical, se gira para verse de lado. Para ocultar también la barra de Safari, se puede usar Compartir → «Agregar a inicio».
+En el celular hay una vista horizontal opcional (botón discreto arriba, o «Ver todo en horizontal» en la sala de espera). Al activarla, toda la página se acomoda de lado: diapositivas a pantalla completa y actividades en formato apaisado. Si el celular está en vertical, la página se gira sola, así que no hace falta activar la rotación automática. La preferencia queda guardada en el celular.
 
 El dominio de correo aceptado se cambia en `js/config.js` (`EMAIL_DOMAIN`).
 
