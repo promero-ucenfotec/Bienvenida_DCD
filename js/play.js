@@ -2,7 +2,7 @@
 import { store, myUid, box } from './store.js';
 import { h, put, icon, toast, fmt } from './ui.js';
 import { TYPES, INTRO, player, solution, problem, isContent, introSecs } from './activities.js';
-import { DeckFrame, rangeOf, exportDeckPdf, saveFile, saveBlob } from './web.js';
+import { DeckFrame, rangeOf, exportDeckPdf, exportDeckImages, saveFile, saveBlob } from './web.js';
 
 export async function play(root, code) {
   const name = box.getItem('pulso.name'), email = box.getItem('pulso.email');
@@ -77,27 +77,6 @@ export async function play(root, code) {
   }
 
   // Arma el PDF en el dispositivo con las diapositivas tal como quedaron en la presentación.
-  async function downloadPdf(btn) {
-    const slides = items.filter((i) => i.type === 'slide'), label = btn.lastChild, original = label.textContent;
-    btn.disabled = true;
-    try {
-      if (!window.jspdf) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/jspdf.umd.min.js'; s.onload = res; s.onerror = rej; document.head.append(s); });
-      let doc;
-      for (const [n, sl] of slides.entries()) {
-        label.textContent = `Preparando ${n + 1} de ${slides.length}…`;
-        const bmp = await createImageBitmap(await (await fetch(sl.data.src)).blob());
-        const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
-        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0);
-        const size = [c.width * 0.75, c.height * 0.75], dir = c.width >= c.height ? 'l' : 'p';
-        if (!doc) doc = new window.jspdf.jsPDF({ unit: 'pt', format: size, orientation: dir, compress: true }); else doc.addPage(size, dir);
-        doc.addImage(c.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, size[0], size[1]);
-      }
-      doc.save(`${(session.title || 'Presentación').replace(/[\\/:*?"<>|]/g, '').slice(0, 80)}.pdf`);
-      toast('Se descargó la presentación', 'ok');
-    } catch (e) { console.error(e); toast('No se pudo generar el PDF. Revisá tu conexión.', 'err'); }
-    label.textContent = original; btn.disabled = false;
-  }
-
   // Las presentaciones HTML no se descargan en los celulares: se indica qué muestra la pantalla principal.
   // Sugerencia discreta: solo aparece en la sala de espera y mientras la vista horizontal no esté activa.
   const landTip = () => (land ? null : h('button.p-land-tip', { type: 'button', onclick: toggleLand }, h('span.p-rotate-ic', { 'aria-hidden': 'true' }), 'Ver todo en horizontal'));
@@ -108,23 +87,54 @@ export async function play(root, code) {
   }
 
   // Al final: un botón por cada parte descargable. Las diapositivas en PDF se arman aquí; las HTML se abren listas para guardar.
+  // Al final hay solo dos descargas: la presentación completa en PDF y la versión animada en HTML.
+  function decksInUse() {
+    const byName = new Map();
+    for (const it of items.filter((i) => i.type === 'web' && i.data?.src)) {
+      const key = it.data.name || it.data.src, g = byName.get(key) || new Map();
+      g.set(it.data.src, (g.get(it.data.src) || 0) + 1); byName.set(key, g);
+    }
+    // Si un mismo archivo quedó subido dos veces, se usa la copia que aparece en más bloques.
+    return [...byName.entries()].map(([name, g]) => {
+      const src = [...g.entries()].reduce((best, e) => (e[1] >= best[1] ? e : best))[0];
+      return { name: items.find((i) => i.data?.src === src).data.name || 'Presentación', src, pdf: items.find((i) => i.data?.src === src && i.data.pdf)?.data.pdf };
+    });
+  }
+  const fileName = (t) => (t || 'Presentación').replace(/[\\/:*?"<>|#&']+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Presentación';
+  async function allPdf(lbl) {
+    const decks = decksInUse(), slides = items.filter((i) => i.type === 'slide');
+    if (!window.jspdf) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'vendor/jspdf.umd.min.js'; sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+    if (!slides.length && decks.length === 1) {
+      const d = decks[0], name = fileName(d.name) + '.pdf';
+      if (d.pdf) { try { return await saveFile(d.pdf, name, 'application/pdf'); } catch { /* se arma aquí */ } }
+      return saveBlob(await exportDeckPdf(d.src, (i, n) => { lbl.textContent = `Preparando el PDF… ${i} de ${n}`; }), name);
+    }
+    // Presentación mixta: se arma un solo PDF en el orden en que se presentó.
+    let doc; const add = (url, w, h) => { const size = [w * 0.75, h * 0.75], dir = w >= h ? 'l' : 'p'; if (!doc) doc = new window.jspdf.jsPDF({ unit: 'pt', format: size, orientation: dir, compress: true }); else doc.addPage(size, dir); doc.addImage(url, 'JPEG', 0, 0, size[0], size[1]); };
+    const done = new Set(), useSrc = new Map(decks.map((d) => [d.name, d.src])); let k = 0;
+    for (const it of items) {
+      if (it.type === 'slide') {
+        lbl.textContent = `Preparando el PDF… ${++k}`;
+        const bmp = await createImageBitmap(await (await fetch(it.data.src)).blob());
+        const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0);
+        add(c.toDataURL('image/jpeg', 0.86), c.width, c.height);
+      } else if (it.type === 'web') {
+        const src = useSrc.get(it.data.name || it.data.src) || it.data.src;
+        if (done.has(src)) continue; done.add(src);
+        for (const url of await exportDeckImages(src, () => { lbl.textContent = `Preparando el PDF… ${++k}`; })) add(url, 1920, 1080);
+      }
+    }
+    if (doc) doc.save(fileName(session.title) + '.pdf');
+  }
   function pdfButtons() {
-    const decksToPrint = [...new Map(items.filter((i) => i.type === 'web').map((i) => [i.data.src, i])).values()];
-    const hasSlides = items.some((i) => i.type === 'slide');
-    const one = decksToPrint.length + (hasSlides ? 1 : 0) === 1;
+    const decks = decksInUse(), hasSlides = items.some((i) => i.type === 'slide');
+    if (!decks.length && !hasSlides) return null;
+    const busy = async (btn, fn) => { const lbl = btn.querySelector('span'), was = lbl.textContent; btn.disabled = true; lbl.textContent = 'Descargando…'; try { await fn(lbl); } catch (e) { console.error(e); toast('No se pudo descargar. Revisá tu conexión.', 'err'); } lbl.textContent = was; btn.disabled = false; };
     return h('div.pdf-list',
-      hasSlides && h('button.btn.primary.big.pdf-btn', { onclick: (e) => downloadPdf(e.currentTarget) }, icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : 'Descargar las diapositivas en PDF')),
-      decksToPrint.map((d) => {
-        const nm = d.data.name || 'Presentación', file = nm.replace(/[\\/:*?"<>|#&']+/g, ' ').replace(/\s+/g, ' ').trim() || 'Presentación';
-        const busy = async (btn, fn) => { const lbl = btn.querySelector('span'), was = lbl.textContent; btn.disabled = true; lbl.textContent = 'Descargando…'; try { await fn(lbl); } catch { toast('No se pudo descargar. Revisá tu conexión.', 'err'); } lbl.textContent = was; btn.disabled = false; };
-        // Si el PDF no quedó guardado desde el editor, se arma aquí mismo y se descarga igual, sin imprimir.
-        const makeHere = async (lbl) => saveBlob(await exportDeckPdf(d.data.src, (i, n) => { lbl.textContent = `Preparando el PDF… ${i} de ${n}`; }), file + '.pdf');
-        return [
-          h('button.btn.primary.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, (lbl) => (d.data.pdf ? saveFile(d.data.pdf, file + '.pdf', 'application/pdf').catch(() => makeHere(lbl)) : makeHere(lbl))) },
-            icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : `Descargar «${nm}» en PDF`)),
-          h('button.btn.soft.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, () => saveFile(d.data.src, file + '.html', 'text/html')) },
-            icon('web', 18), h('span', 'Descargar la versión animada (HTML)'))];
-      }));
+      h('button.btn.primary.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, allPdf) }, icon('down', 18), h('span', 'Descargar la presentación en PDF')),
+      decks.length > 0 && h('button.btn.soft.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, async () => { for (const d of decks) await saveFile(d.src, fileName(d.name) + '.html', 'text/html'); }) },
+        icon('web', 18), h('span', 'Descargar la versión animada (HTML)')));
   }
 
   const wait = (title, text, ic) => h('div.p-wait', ic && h('div.p-badge', icon(ic, 34)), h('h2', title), text && h('p', text));

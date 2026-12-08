@@ -220,6 +220,13 @@ window.addEventListener('load', function () {
 });
 <\/script>`;
 export async function exportDeckPdf(src, onProgress) {
+  const pages = await exportDeckImages(src, onProgress);
+  const doc = new window.jspdf.jsPDF({ unit: 'pt', format: [1440, 810], orientation: 'l', compress: true });
+  pages.forEach((url, i) => { if (i) doc.addPage([1440, 810], 'l'); doc.addImage(url, 'JPEG', 0, 0, 1440, 810); });
+  return doc.output('blob');
+}
+// Devuelve cada diapositiva de la presentación HTML como imagen JPEG (1920 × 1080), en su estado final.
+export async function exportDeckImages(src, onProgress) {
   const [lib, html] = await Promise.all([
     fetch(new URL('../vendor/html-to-image.js', import.meta.url)).then((r) => r.text()),
     fetch(src).then((r) => { if (!r.ok) throw new Error('No se pudo descargar la presentación.'); return r.text(); }),
@@ -236,7 +243,7 @@ export async function exportDeckPdf(src, onProgress) {
   fr.src = url; document.body.append(fr);
   try {
     return await new Promise((resolve, reject) => {
-      let doc = null, n = 0, got = 0, timer;
+      const pages = []; let n = 0, timer;
       const arm = () => { clearTimeout(timer); timer = setTimeout(() => { cleanup(); reject(new Error('La conversión tardó demasiado.')); }, 60000); };
       const cleanup = () => { clearTimeout(timer); removeEventListener('message', on); };
       const on = (e) => {
@@ -244,9 +251,8 @@ export async function exportDeckPdf(src, onProgress) {
         const m = e.data; arm();
         if (m.type === 'start') { n = m.n; onProgress?.(0, n); }
         else if (m.type === 'page') {
-          if (!doc) doc = new window.jspdf.jsPDF({ unit: 'pt', format: [1440, 810], orientation: 'l', compress: true }); else doc.addPage([1440, 810], 'l');
-          doc.addImage(m.url, 'JPEG', 0, 0, 1440, 810); got++; onProgress?.(got, n);
-        } else if (m.type === 'done') { cleanup(); doc ? resolve(doc.output('blob')) : reject(new Error('Sin diapositivas.')); }
+          pages.push(m.url); onProgress?.(pages.length, n);
+        } else if (m.type === 'done') { cleanup(); pages.length ? resolve(pages) : reject(new Error('Sin diapositivas.')); }
         else if (m.type === 'error') { cleanup(); reject(new Error(m.msg)); }
       };
       addEventListener('message', on); arm();
