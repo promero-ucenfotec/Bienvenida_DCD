@@ -220,8 +220,16 @@ function supaStore() {
       return ok(await sb.from('items').select(light ? 'id,presentation_id,pos,type,data' : ITEM_COLS).eq('presentation_id', pid).order('pos'));
     },
     watchItems(pid, cb) {
-      let t;
-      const refetch = () => { clearTimeout(t); t = setTimeout(async () => { try { cb(await this.getItems(pid)); } catch { /* */ } }, 120); };
+      // Se consulta sin miniaturas (pesan mucho) y solo se piden las de elementos nuevos o cambiados.
+      let t; const thumbs = new Map();
+      const refetch = () => { clearTimeout(t); t = setTimeout(async () => {
+        try {
+          const rows = await this.getItems(pid, true);
+          const miss = rows.filter((r) => r.type === 'slide' && !thumbs.has(r.id + r.data?.src)).map((r) => r.id);
+          if (miss.length) ok(await sb.from('items').select('id,data,thumb').in('id', miss)).forEach((r) => thumbs.set(r.id + r.data?.src, r.thumb));
+          cb(rows.map((r) => ({ ...r, thumb: thumbs.get(r.id + r.data?.src) ?? null })));
+        } catch { /* */ }
+      }, 150); };
       const ch = sb.channel('i:' + pid + ':' + uuid().slice(0, 6))
         .on('postgres_changes', { event: '*', schema: 'public', table: 'items', filter: 'presentation_id=eq.' + pid }, refetch)
         .subscribe();
@@ -235,7 +243,7 @@ function supaStore() {
     async deleteItem(id) { ok(await sb.from('items').delete().eq('id', id)); },
     async uploadImage(pid, blob) {
       const html = blob.type.startsWith('text/html');
-      const ext = html ? 'html' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+      const ext = html ? 'html' : blob.type === 'application/pdf' ? 'pdf' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
       const path = `${pid}/${uuid()}.${ext}`;
       // Las presentaciones HTML se guardan como texto: nunca se abren directo desde el almacenamiento, solo dentro del marco aislado.
       ok(await sb.storage.from('slides').upload(path, blob, { contentType: html ? 'text/plain;charset=utf-8' : blob.type, cacheControl: '31536000' }));

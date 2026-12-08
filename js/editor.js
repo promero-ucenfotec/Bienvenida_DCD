@@ -2,7 +2,7 @@
 import { store, uuid } from './store.js';
 import { h, put, icon, toast, sortable, confirmBox, stable } from './ui.js';
 import { TYPES, ACTIVITY_TYPES, editorForm, stage, player, problem, titleOf, isContent } from './activities.js';
-import { DeckFrame, rangeOf } from './web.js';
+import { DeckFrame, rangeOf, exportDeckPdf } from './web.js';
 
 const isHtml = (f) => /\.html?$/i.test(f.name) || f.type === 'text/html';
 
@@ -93,9 +93,15 @@ export async function editor(root, pid) {
     sort(); drawFilm();
   } });
 
+  // Cada miniatura se reutiliza mientras no cambie; así escribir en una actividad no redibuja toda la columna.
+  const filmCache = new Map();
   function drawFilm() {
+    const seen = new Set();
     put(film, ...items.map((it, i) => {
-      const bad = problem(it);
+      const bad = problem(it), key = stable([i, it.id === selId, it.type, it.thumb ? it.thumb.length + it.thumb.slice(-24) : '', it.type === 'web' ? [rangeLabel(it), titleOf(it)] : [it.data.q, it.data.src], bad]);
+      seen.add(it.id);
+      const hit = filmCache.get(it.id);
+      if (hit && hit.key === key) return it.id === selId ? [hit.el, hit.plus] : hit.el;
       const el = h('div.film-item', { 'data-key': it.id, class: `${it.id === selId ? 'on' : ''} ${it.type === 'slide' ? '' : 'is-act'}`, tabindex: '0', role: 'button', 'aria-label': `${i + 1}. ${titleOf(it)}`,
         onclick: () => select(it.id), onkeydown: (e) => { if (e.key === 'Enter') select(it.id); if (e.key === 'Delete') remove(it); } },
         h('span.film-n', String(i + 1)),
@@ -103,8 +109,11 @@ export async function editor(root, pid) {
           : it.type === 'web' ? h('span.film-thumb.act.t-web', icon('web', 20), h('small', rangeLabel(it)), h('em', titleOf(it)))
           : h('span.film-thumb.act', { class: 't-' + it.type }, icon(TYPES[it.type].icon, 20), h('small', TYPES[it.type].label), h('em', it.data.q || '')),
         bad && h('span.film-warn', { title: bad }, '!'));
-      return it.id === selId ? [el, h('button.film-plus', { type: 'button', title: 'Agregar una actividad después de este elemento', onclick: (e) => { e.stopPropagation(); openMenu(e.currentTarget, true); } }, icon('plus', 14), 'Agregar aquí')] : el;
+      const plus = h('button.film-plus', { type: 'button', title: 'Agregar una actividad después de este elemento', onclick: (e) => { e.stopPropagation(); openMenu(e.currentTarget, true); } }, icon('plus', 14), 'Agregar aquí');
+      filmCache.set(it.id, { key, el, plus });
+      return it.id === selId ? [el, plus] : el;
     }));
+    for (const id of filmCache.keys()) if (!seen.has(id)) filmCache.delete(id);
     film.addEventListener('scroll', closeMenu, { once: true });
   }
 
@@ -215,6 +224,7 @@ export async function editor(root, pid) {
       const it = { id: uuid(), presentation_id: pid, pos: posAfter(selId)[0], type: 'web', data: { src, name, n: null, from: 1, to: null }, thumb: null };
       items.push(it); sort(); await store.saveItem(it); select(it.id);
       toast('Se agregó la presentación HTML', 'ok');
+      makePdf(src);
     } catch (e) { console.error(e); toast('No se pudo subir la presentación HTML.', 'err'); }
     note.remove();
   }
@@ -276,6 +286,11 @@ export async function editor(root, pid) {
         h('div.field', h('span.lbl', 'Intercalar actividades'),
           h('p.hint', 'Navegá la vista previa hasta la diapositiva donde querés hacer una pausa y dividí ahí el bloque. Después agregá la actividad entre los dos bloques.'),
           h('button.btn.soft', { type: 'button', onclick: () => split(it) }, icon('cut', 18), 'Dividir después de esta diapositiva')),
+        h('div.field', h('span.lbl', 'PDF para los participantes'),
+          converting.has(it.data.src) ? h('p.hint', 'Convirtiendo la presentación a PDF…')
+            : it.data.pdf ? h('div.row', h('a.btn.soft.small', { href: it.data.pdf, target: '_blank', rel: 'noopener' }, icon('down', 16), 'Ver PDF'), h('button.btn.ghost.small', { type: 'button', onclick: () => makePdf(it.data.src) }, 'Volver a generar'))
+              : h('button.btn.soft', { type: 'button', onclick: () => makePdf(it.data.src) }, icon('down', 18), 'Generar PDF'),
+          h('p.hint', 'Cada diapositiva queda en su estado final. Al terminar la sesión, cada participante puede descargar este PDF y también la versión animada en HTML.')),
         h('div.field', h('span.lbl', 'Archivo'),
           h('button.btn.ghost', { type: 'button', onclick: () => pick.click() }, icon('swap', 18), 'Reemplazar archivo HTML'), pick,
           h('p.hint', 'Se ve a la vez en la pantalla principal y en los celulares, sincronizada paso a paso. Cada celular descarga el archivo, así que conviene que pese pocos megas.'))));
@@ -290,13 +305,29 @@ export async function editor(root, pid) {
     items.push(rest); sort(); touch(it, true); touch(rest, true); drawFilm(); drawSide(); updateWebPos(it);
     toast(`Bloque dividido después de la diapositiva ${k + 1}. Usá «Agregar aquí» para intercalar una actividad.`, 'ok');
   }
+  // Convierte la presentación HTML en PDF una sola vez y lo guarda para todos los bloques del mismo archivo.
+  const converting = new Set();
+  async function makePdf(src) {
+    if (converting.has(src)) return;
+    converting.add(src); if (sel()?.data?.src === src) drawSide();
+    const note = toast('Preparando el PDF para los participantes…'); note.classList.add('sticky');
+    try {
+      const blob = await exportDeckPdf(src, (i, n) => { note.textContent = `Convirtiendo a PDF: diapositiva ${i} de ${n}…`; });
+      note.textContent = 'Guardando el PDF…';
+      const url = await store.uploadImage(pid, blob);
+      items.filter((x) => x.data?.src === src).forEach((x) => { x.data.pdf = url; touch(x, true); });
+      toast('El PDF quedó listo para los participantes', 'ok');
+    } catch (e) { console.error(e); toast('No se pudo convertir la presentación a PDF. Probá «Volver a generar».', 'err'); }
+    note.remove(); converting.delete(src); if (sel()?.data?.src === src) drawSide();
+  }
   async function replaceHtml(it, file) {
     const note = toast('Reemplazando la presentación HTML…'); note.classList.add('sticky');
     try {
       const old = it.data.src, src = await store.uploadImage(pid, new Blob([file], { type: 'text/html' }));
       const name = ((await file.slice(0, 200000).text()).match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || file.name.replace(/\.html?$/i, '')).trim();
-      items.filter((x) => x.data?.src === old).forEach((x) => { x.data = { ...x.data, src, name, n: null }; touch(x, true); });
+      items.filter((x) => x.data?.src === old).forEach((x) => { x.data = { ...x.data, src, name, n: null, pdf: null }; touch(x, true); });
       decks.get(old)?.destroy(); decks.delete(old); drawAll(); toast('Presentación reemplazada', 'ok');
+      makePdf(src);
     } catch (e) { console.error(e); toast('No se pudo subir el archivo.', 'err'); }
     note.remove();
   }

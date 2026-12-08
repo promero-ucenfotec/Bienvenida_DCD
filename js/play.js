@@ -2,7 +2,7 @@
 import { store, myUid, box } from './store.js';
 import { h, put, icon, toast, fmt } from './ui.js';
 import { TYPES, INTRO, player, solution, problem, isContent, introSecs } from './activities.js';
-import { DeckFrame, rangeOf, printDeck } from './web.js';
+import { DeckFrame, rangeOf, printDeck, saveFile } from './web.js';
 
 export async function play(root, code) {
   const name = box.getItem('pulso.name'), email = box.getItem('pulso.email');
@@ -22,13 +22,27 @@ export async function play(root, code) {
   const deckBox = h('div.p-deck'), decks = new Map();
   // Pantalla completa: en Android permite fijar el celular en horizontal mientras se ven diapositivas.
   // En iPhone el navegador no la ofrece y todo se mantiene en vertical.
-  const canFull = !!document.documentElement.requestFullscreen;
-  const isFull = () => !!document.fullscreenElement;
+  // Donde el navegador no la ofrece (iPhone y navegadores dentro de otras aplicaciones), se usa un modo ampliado:
+  // la diapositiva ocupa toda la pantalla y, con el celular en vertical, se gira para leerse de lado.
+  const de = document.documentElement;
+  const realFull = !!(de.requestFullscreen || de.webkitRequestFullscreen);
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  let zoom = false;
+  const isFull = () => zoom || !!fsEl();
+  const ios = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
   async function toggleFull() {
-    try { if (isFull()) await document.exitFullscreen(); else await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { toast('Este navegador no permite la pantalla completa.', 'err'); }
+    if (zoom) { zoom = false; return onFull(); }
+    if (fsEl()) { try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* */ } return; }
+    if (realFull) {
+      try { await (de.requestFullscreen ? de.requestFullscreen({ navigationUI: 'hide' }) : de.webkitRequestFullscreen()); return; } catch { /* se usa el modo ampliado */ }
+    }
+    zoom = true; onFull();
+    if (ios && !standalone && !sessionStorage.getItem('td-ios-tip')) { sessionStorage.setItem('td-ios-tip', '1'); toast('Para ocultar también la barra del navegador: Compartir → «Agregar a inicio» y abrí TeachDeck desde ese ícono.'); }
   }
-  const fullBtn = canFull ? h('button.p-full', { type: 'button', title: 'Pantalla completa', onclick: toggleFull }, icon('expand', 18)) : null;
-  const shell = h('div.play', h('header.p-top', h('span.p-name', name), h('span.p-top-r', fullBtn, h('span.p-score', scoreEl, ' pts'))), deckBox, body, nav);
+  const fullBtn = h('button.p-full', { type: 'button', title: 'Pantalla completa', onclick: toggleFull }, icon('expand', 18));
+  const zoomX = h('button.p-zoom-x', { type: 'button', title: 'Salir de pantalla completa', onclick: toggleFull }, icon('collapse', 20));
+  const shell = h('div.play', h('header.p-top', h('span.p-name', name), h('span.p-top-r', fullBtn, h('span.p-score', scoreEl, ' pts'))), deckBox, body, nav, zoomX);
   root.append(shell);
   const deckOf = (it) => {
     const src = it.data.src;
@@ -43,7 +57,7 @@ export async function play(root, code) {
     shell.classList.toggle('deck-mode', live);
     shell.classList.toggle('slide-mode', content && it.type === 'slide');
     // En pantalla completa, las diapositivas se ven en horizontal y las actividades vuelven a la orientación libre.
-    if (isFull() && screen.orientation?.lock) { if (content) screen.orientation.lock('landscape').catch(() => {}); else try { screen.orientation.unlock(); } catch { /* */ } }
+    if (fsEl() && screen.orientation?.lock) { if (content) screen.orientation.lock('landscape').catch(() => {}); else try { screen.orientation.unlock(); } catch { /* */ } }
     for (const f of decks.values()) f.show(live && f.src === it.data.src);
     if (!live) return;
     const f = deckOf(it), { from, to } = rangeOf(it, f.info?.n || it.data.n), s = state.sub || { i: from, step: 0 };
@@ -96,7 +110,7 @@ export async function play(root, code) {
   }
 
   // Las presentaciones HTML no se descargan en los celulares: se indica qué muestra la pantalla principal.
-  const fullTip = () => (!canFull || isFull() ? null : h('div.p-rotate', h('span.p-rotate-ic', { 'aria-hidden': 'true' }),
+  const fullTip = () => (isFull() ? null : h('div.p-rotate', h('span.p-rotate-ic', { 'aria-hidden': 'true' }),
     h('span', h('b', 'Ver en pantalla completa'), ' para que las diapositivas ocupen todo el celular, en horizontal.'),
     h('button.btn.primary.small', { type: 'button', onclick: toggleFull }, 'Activar')));
   function webCard(it, sub) {
@@ -112,8 +126,15 @@ export async function play(root, code) {
     const one = decksToPrint.length + (hasSlides ? 1 : 0) === 1;
     return h('div.pdf-list',
       hasSlides && h('button.btn.primary.big.pdf-btn', { onclick: (e) => downloadPdf(e.currentTarget) }, icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : 'Descargar las diapositivas en PDF')),
-      decksToPrint.map((d) => h('button.btn.primary.big.pdf-btn', { onclick: () => printDeck(d.data.src, d.data.name).catch(() => toast('No se pudo abrir la presentación. Revisá tu conexión.', 'err')) },
-        icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : `Descargar «${d.data.name || 'Presentación'}» en PDF`))));
+      decksToPrint.map((d) => {
+        const nm = d.data.name || 'Presentación', file = nm.replace(/[\\/:*?"<>|#&']+/g, ' ').replace(/\s+/g, ' ').trim() || 'Presentación';
+        const busy = async (btn, fn) => { const lbl = btn.querySelector('span'), was = lbl.textContent; btn.disabled = true; lbl.textContent = 'Descargando…'; try { await fn(); } catch { toast('No se pudo descargar. Revisá tu conexión.', 'err'); } lbl.textContent = was; btn.disabled = false; };
+        return [
+          h('button.btn.primary.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, () => (d.data.pdf ? saveFile(d.data.pdf, file + '.pdf', 'application/pdf') : printDeck(d.data.src, nm))) },
+            icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : `Descargar «${nm}» en PDF`)),
+          h('button.btn.soft.big.pdf-btn', { onclick: (e) => busy(e.currentTarget, () => saveFile(d.data.src, file + '.html', 'text/html')) },
+            icon('web', 18), h('span', 'Descargar la versión animada (HTML)'))];
+      }));
   }
 
   const wait = (title, text, ic) => h('div.p-wait', ic && h('div.p-badge', icon(ic, 34)), h('h2', title), text && h('p', text));
@@ -214,8 +235,9 @@ export async function play(root, code) {
   }
 
   items.forEach((it) => { if (it.type === 'web') deckOf(it); });
-  const onFull = () => { if (fullBtn) put(fullBtn, icon(isFull() ? 'collapse' : 'expand', 18)); shown = ''; draw(); };
+  function onFull() { shell.classList.toggle('zoom', zoom); put(fullBtn, icon(isFull() ? 'collapse' : 'expand', 18)); shown = ''; draw(); }
   document.addEventListener('fullscreenchange', onFull);
+  document.addEventListener('webkitfullscreenchange', onFull);
   const un = store.watchSession(code, async (s) => {
     const prev = state; state = s;
     if (s.iv !== iv || (s.itemId && !items.some((i) => i.id === s.itemId))) { iv = s.iv; const snap = () => JSON.stringify(items.find((i) => i.id === s.itemId)); const was = snap(); await loadItems().catch(() => {}); if (snap() !== was) shown = ''; }
@@ -225,5 +247,5 @@ export async function play(root, code) {
     draw();
   });
   draw();
-  return () => { un(); clearInterval(tick); decks.forEach((f) => f.destroy()); document.removeEventListener('fullscreenchange', onFull); if (isFull()) document.exitFullscreen().catch(() => {}); };
+  return () => { un(); clearInterval(tick); decks.forEach((f) => f.destroy()); document.removeEventListener('fullscreenchange', onFull); document.removeEventListener('webkitfullscreenchange', onFull); if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); };
 }

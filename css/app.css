@@ -532,6 +532,19 @@ button.pad:active { transform: translateY(3px); }
   .play.slide-mode .p-slide { margin: 0; height: 100%; display: grid; place-items: center; }
   .play.slide-mode .p-slide img { width: 100%; height: 100%; object-fit: contain; border-radius: 0; box-shadow: none; background: #000; }
 }
+/* Modo ampliado (sin pantalla completa del navegador): la diapositiva cubre la pantalla y, en vertical, se gira. */
+.p-zoom-x { display: none; }
+.play.zoom.deck-mode .p-zoom-x, .play.zoom.slide-mode .p-zoom-x { display: grid; place-items: center; position: fixed; z-index: 30; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: 42px; height: 42px; border: 0; border-radius: 50%; background: rgb(255 255 255 / .16); color: #fff; backdrop-filter: blur(6px); }
+.play.zoom.deck-mode, .play.zoom.slide-mode { position: fixed; inset: 0; z-index: 20; height: 100dvh; min-height: 0; background: #000; overflow: hidden; }
+.play.zoom.deck-mode .p-top, .play.zoom.deck-mode .p-body, .play.zoom.deck-mode .p-nav, .play.zoom.slide-mode .p-top, .play.zoom.slide-mode .p-nav { display: none; }
+.play.zoom.deck-mode .p-deck, .play.zoom.slide-mode .p-body { position: fixed; padding: 0; margin: 0; max-width: none; inset: 0; }
+.play.zoom.deck-mode .p-deck .deck-frame.on { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+.play.zoom.slide-mode .p-slide { margin: 0; height: 100%; display: grid; place-items: center; }
+.play.zoom.slide-mode .p-slide img { width: 100%; height: 100%; object-fit: contain; border-radius: 0; box-shadow: none; background: #000; }
+@media (orientation: portrait) {
+  .play.zoom.deck-mode .p-deck, .play.zoom.slide-mode .p-body { inset: auto; top: 0; left: 100vw; width: 100dvh; height: 100vw; transform-origin: 0 0; transform: rotate(90deg); }
+  .play.zoom.deck-mode .p-zoom-x, .play.zoom.slide-mode .p-zoom-x { transform: rotate(90deg); }
+}
 .pdf-list { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 14px; }
 .pdf-list .pdf-btn { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

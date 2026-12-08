@@ -1,0 +1,9 @@
+{
+  "name": "TeachDeck",
+  "short_name": "TeachDeck",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#17143a",
+  "theme_color": "#17143a"
+}

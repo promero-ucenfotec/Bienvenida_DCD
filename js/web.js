@@ -191,3 +191,73 @@ export async function printDeck(src, title) {
     setTimeout(() => URL.revokeObjectURL(url), 120000);
   } catch (e) { w?.close(); throw e; }
 }
+
+/* ---- Conversión a PDF: se hace una vez en el editor y el archivo queda guardado para los participantes */
+const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.append(s); });
+const EXPORT = `<style>*, *::before, *::after { transition: none !important; animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }</style>
+<script>
+window.addEventListener('load', function () {
+  setTimeout(async function () {
+    var say = function (m) { m.tdx = 1; parent.postMessage(m, '*'); };
+    try {
+      try { if (typeof deck !== 'undefined' && deck && deck.slides) { Array.prototype.forEach.call(deck.slides, function (s, i) { var m = 0; s.querySelectorAll('[data-step]').forEach(function (e) { m = Math.max(m, +e.dataset.step || 0); }); deck.current = i; deck.step = m; deck.maxStep = m; try { deck.paint(); } catch (e) {} }); } } catch (e) {}
+      document.querySelectorAll('[data-step]').forEach(function (e) { e.classList.add('on'); });
+      var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+      if (!slides.length) return say({ type: 'error', msg: 'La presentación no tiene diapositivas con la clase slide.' });
+      slides.forEach(function (s) { s.classList.add('active', 'visible', 'present'); });
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      await new Promise(function (r) { setTimeout(r, 400); });
+      var fonts = await htmlToImage.getFontEmbedCSS(slides[0]);
+      say({ type: 'start', n: slides.length });
+      for (var i = 0; i < slides.length; i++) {
+        var s = slides[i], bg = getComputedStyle(s).backgroundColor;
+        var url = await htmlToImage.toJpeg(s, { quality: 0.86, width: 1920, height: 1080, canvasWidth: 1920, canvasHeight: 1080, pixelRatio: 1, fontEmbedCSS: fonts, backgroundColor: bg === 'rgba(0, 0, 0, 0)' ? '#ffffff' : bg, style: { position: 'relative', inset: 'auto', left: '0', top: '0', transform: 'none', margin: '0' } });
+        say({ type: 'page', i: i, url: url });
+      }
+      say({ type: 'done' });
+    } catch (e) { say({ type: 'error', msg: String((e && e.message) || e) }); }
+  }, 300);
+});
+<\/script>`;
+export async function exportDeckPdf(src, onProgress) {
+  const [lib, html] = await Promise.all([
+    fetch(new URL('../vendor/html-to-image.js', import.meta.url)).then((r) => r.text()),
+    fetch(src).then((r) => { if (!r.ok) throw new Error('No se pudo descargar la presentación.'); return r.text(); }),
+    window.jspdf ? null : loadScript(new URL('../vendor/jspdf.umd.min.js', import.meta.url).href),
+  ]);
+  const inject = '<script>' + lib.replace(/<\/script/gi, '<\\/script') + '<\/script>' + EXPORT;
+  const at = html.toLowerCase().lastIndexOf('</body>');
+  const url = URL.createObjectURL(new Blob([at >= 0 ? html.slice(0, at) + inject + html.slice(at) : html + inject], { type: 'text/html' }));
+  // El marco se mantiene dentro de la ventana (casi transparente) para que el navegador no lo pause.
+  const fr = document.createElement('iframe');
+  fr.setAttribute('sandbox', 'allow-scripts');
+  fr.setAttribute('aria-hidden', 'true');
+  Object.assign(fr.style, { position: 'fixed', left: '0', bottom: '0', width: '1920px', height: '1080px', border: '0', transform: 'scale(.05)', transformOrigin: '0 100%', opacity: '0.01', pointerEvents: 'none', zIndex: '9999' });
+  fr.src = url; document.body.append(fr);
+  try {
+    return await new Promise((resolve, reject) => {
+      let doc = null, n = 0, got = 0, timer;
+      const arm = () => { clearTimeout(timer); timer = setTimeout(() => { cleanup(); reject(new Error('La conversión tardó demasiado.')); }, 60000); };
+      const cleanup = () => { clearTimeout(timer); removeEventListener('message', on); };
+      const on = (e) => {
+        if (e.source !== fr.contentWindow || !e.data?.tdx) return;
+        const m = e.data; arm();
+        if (m.type === 'start') { n = m.n; onProgress?.(0, n); }
+        else if (m.type === 'page') {
+          if (!doc) doc = new window.jspdf.jsPDF({ unit: 'pt', format: [1440, 810], orientation: 'l', compress: true }); else doc.addPage([1440, 810], 'l');
+          doc.addImage(m.url, 'JPEG', 0, 0, 1440, 810); got++; onProgress?.(got, n);
+        } else if (m.type === 'done') { cleanup(); doc ? resolve(doc.output('blob')) : reject(new Error('Sin diapositivas.')); }
+        else if (m.type === 'error') { cleanup(); reject(new Error(m.msg)); }
+      };
+      addEventListener('message', on); arm();
+    });
+  } finally { fr.remove(); URL.revokeObjectURL(url); }
+}
+
+// Descarga un archivo con el nombre indicado, también en celulares.
+export async function saveFile(src, filename, type) {
+  const blob = await fetch(src).then((r) => { if (!r.ok) throw new Error('descarga'); return r.blob(); });
+  const url = URL.createObjectURL(type ? new Blob([blob], { type }) : blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}

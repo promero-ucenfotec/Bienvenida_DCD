@@ -68,7 +68,7 @@ export function toast(msg, kind = '') {
   toastBox ??= document.body.appendChild(h('div.toasts', { role: 'status', 'aria-live': 'polite' }));
   const t = h('div.toast', { class: kind }, msg);
   toastBox.append(t);
-  setTimeout(() => { t.classList.add('bye'); setTimeout(() => t.remove(), 300); }, kind === 'err' ? 5000 : 2600);
+  setTimeout(() => { if (t.classList.contains('sticky')) return; t.classList.add('bye'); setTimeout(() => t.remove(), 300); }, kind === 'err' ? 5000 : 2600);
   return t;
 }
 
