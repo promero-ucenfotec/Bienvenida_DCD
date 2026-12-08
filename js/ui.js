@@ -145,6 +145,7 @@ export const norm = (s) => String(s ?? '').trim().toLowerCase().normalize('NFD')
 // Reemplaza el contenido de un nodo ignorando valores vacíos.
 export function put(el, ...kids) { el.replaceChildren(...kids.flat(Infinity).filter((c) => c != null && c !== false)); return el; }
 Object.assign(P, {
+  collapse: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
   web: 'M3 4.5h18v12H3zM8 21h8M12 16.5V21M7.5 8.5l2.5 2-2.5 2M12 12.5h4',
   cut: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6M8.1 7.9 20 18M8.1 16.1 20 6',
   down: 'M12 4v12M7 11l5 5 5-5M4 20h16',
@@ -172,3 +173,6 @@ Object.assign(P, {
   up: 'M6 14l6-6 6 6',
   dn: 'M6 10l6 6 6-6',
 });
+
+// Compara datos sin importar el orden de las claves: la base de datos las reordena al guardarlas.
+export const stable = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k) => { o[k] = x[k]; return o; }, {}) : x));

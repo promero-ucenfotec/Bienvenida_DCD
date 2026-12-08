@@ -2,6 +2,7 @@
 //  - demo: memoria + IndexedDB + BroadcastChannel (pestañas del mismo navegador)
 //  - supabase: Postgres + Storage + Realtime
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { stable } from './ui.js';
 
 export const DEMO = !SUPABASE_URL || !SUPABASE_ANON_KEY;
 export const uuid = () => crypto.randomUUID();
@@ -264,7 +265,7 @@ function supaStore() {
     // Realtime es la vía rápida; el sondeo cubre a quien quede fuera del cupo de conexiones o pierda un mensaje.
     watchSession(code, cb) {
       let last = '', rev = -1, live = false, stop = false, timer;
-      const push = (state, row) => { if ((state.rev || 0) < rev) return; const j = JSON.stringify(state); if (j !== last) { last = j; rev = state.rev || 0; cb(state, row); } };
+      const push = (state, row) => { if ((state.rev || 0) < rev) return; const j = stable(state); if (j !== last) { last = j; rev = state.rev || 0; cb(state, row); } };
       const fetchNow = async () => { try { const row = await this.getSession(code); if (row && !stop) push(row.state, row); } catch { /* */ } };
       const loop = () => { if (stop) return; timer = setTimeout(async () => { await fetchNow(); loop(); }, live ? 8000 + Math.random() * 4000 : 2200 + Math.random() * 800); };
       const ch = sb.channel('s:' + code, { config: { broadcast: { self: false } } })

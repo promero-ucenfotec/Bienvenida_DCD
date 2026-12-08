@@ -145,3 +145,49 @@ export function rangeOf(item, n) {
   const to = Math.max(from, Math.min((d.to || total) - 1, total - 1));
   return { from, to };
 }
+
+// Versión imprimible de una presentación HTML: todas las diapositivas en su estado final, una por página.
+const PRINT = `<style>
+@page { size: 1920px 1080px; margin: 0; }
+html.td-print, html.td-print body { overflow: visible !important; height: auto !important; width: auto !important; }
+html.td-print .deck-viewport { position: static !important; overflow: visible !important; inset: auto !important; }
+html.td-print .deck-stage { position: static !important; transform: none !important; width: 1920px !important; height: auto !important; overflow: visible !important; }
+html.td-print .slide { position: relative !important; inset: auto !important; visibility: visible !important; opacity: 1 !important; pointer-events: none !important; width: 1920px !important; height: 1080px !important; overflow: hidden !important; break-after: page; page-break-after: always; }
+html.td-print .progress, html.td-print #progress, html.td-print .edit-hotzone, html.td-print .edit-toggle, html.td-print .deck-controls { display: none !important; }
+#td-bar { position: fixed; z-index: 99999; left: 0; right: 0; top: 0; display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 12px 16px; background: #17143a; color: #fff; font: 600 15px/1.35 system-ui, sans-serif; text-align: center; }
+#td-bar button { font: 700 15px system-ui, sans-serif; border: 0; border-radius: 10px; padding: 10px 16px; background: #fff; color: #17143a; }
+@media screen { html.td-print body { zoom: var(--td-zoom, .2); padding-top: calc(90px / var(--td-zoom, .2)); background: #e9e6f6 !important; } html.td-print .slide { margin: 0 auto 40px; box-shadow: 0 10px 40px rgb(0 0 0 / .25); } }
+@media print { #td-bar { display: none !important; } }
+</style>
+<script>
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    try { if (typeof deck !== 'undefined' && deck && deck.slides) { Array.prototype.forEach.call(deck.slides, function (s, i) { var m = 0; s.querySelectorAll('[data-step]').forEach(function (e) { m = Math.max(m, +e.dataset.step || 0); }); deck.current = i; deck.step = m; deck.maxStep = m; try { deck.paint(); } catch (e) {} }); } } catch (e) {}
+    document.querySelectorAll('[data-step]').forEach(function (e) { e.classList.add('on'); });
+    document.querySelectorAll('.slide').forEach(function (s) { s.classList.add('active', 'visible', 'present'); });
+    // Muchas presentaciones traen reglas de impresión que cambian el acomodo; se fija el que cada diapositiva tiene en pantalla.
+    document.querySelectorAll('.slide').forEach(function (s) { s.style.setProperty('display', getComputedStyle(s).display, 'important'); });
+    document.documentElement.classList.add('td-print');
+    var fit = function () { document.documentElement.style.setProperty('--td-zoom', Math.min(1, (innerWidth - 24) / 1920)); }; fit(); addEventListener('resize', fit);
+    var bar = document.createElement('div'); bar.id = 'td-bar';
+    bar.innerHTML = '<span>Para guardar el archivo, elegí «Guardar como PDF» en la ventana de impresión.</span><button type="button">Guardar en PDF</button>';
+    bar.querySelector('button').onclick = function () { window.print(); };
+    document.body.appendChild(bar);
+    setTimeout(function () { window.print(); }, 2600);
+  }, 300);
+});
+<\/script>`;
+// Abre la versión imprimible en una pestaña nueva; la pestaña se abre en el mismo clic para que el navegador no la bloquee.
+export async function printDeck(src, title) {
+  const w = window.open('', '_blank');
+  try {
+    const res = await fetch(src); if (!res.ok) throw new Error('descarga');
+    let html = await res.text();
+    const at = html.toLowerCase().lastIndexOf('</body>');
+    html = at >= 0 ? html.slice(0, at) + PRINT + html.slice(at) : html + PRINT;
+    if (title) html = html.replace(/<title>[^<]*<\/title>/i, '<title>' + title.replace(/[<&]/g, '') + '</title>');
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    if (w) w.location.href = url; else location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  } catch (e) { w?.close(); throw e; }
+}

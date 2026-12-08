@@ -2,7 +2,7 @@
 import { store, myUid, box } from './store.js';
 import { h, put, icon, toast, fmt } from './ui.js';
 import { TYPES, INTRO, player, solution, problem, isContent, introSecs } from './activities.js';
-import { DeckFrame, rangeOf } from './web.js';
+import { DeckFrame, rangeOf, printDeck } from './web.js';
 
 export async function play(root, code) {
   const name = box.getItem('pulso.name'), email = box.getItem('pulso.email');
@@ -20,7 +20,15 @@ export async function play(root, code) {
   const scoreEl = h('b', '0'), body = h('div.p-body'), nav = h('nav.p-nav', { hidden: true, 'aria-label': 'Recorrido de la presentación' });
   // Las presentaciones HTML se muestran en un marco que nunca se mueve de lugar: moverlo lo recargaría.
   const deckBox = h('div.p-deck'), decks = new Map();
-  const shell = h('div.play', h('header.p-top', h('span.p-name', name), h('span.p-score', scoreEl, ' pts')), deckBox, body, nav);
+  // Pantalla completa: en Android permite fijar el celular en horizontal mientras se ven diapositivas.
+  // En iPhone el navegador no la ofrece y todo se mantiene en vertical.
+  const canFull = !!document.documentElement.requestFullscreen;
+  const isFull = () => !!document.fullscreenElement;
+  async function toggleFull() {
+    try { if (isFull()) await document.exitFullscreen(); else await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { toast('Este navegador no permite la pantalla completa.', 'err'); }
+  }
+  const fullBtn = canFull ? h('button.p-full', { type: 'button', title: 'Pantalla completa', onclick: toggleFull }, icon('expand', 18)) : null;
+  const shell = h('div.play', h('header.p-top', h('span.p-name', name), h('span.p-top-r', fullBtn, h('span.p-score', scoreEl, ' pts'))), deckBox, body, nav);
   root.append(shell);
   const deckOf = (it) => {
     const src = it.data.src;
@@ -31,7 +39,11 @@ export async function play(root, code) {
   function syncDeck() {
     const it = items.find((i) => i.id === state.itemId);
     const live = !browse && it?.type === 'web' && state.phase === 'slide';
+    const content = !browse && !!it && (it.type === 'web' || it.type === 'slide') && state.phase === 'slide';
     shell.classList.toggle('deck-mode', live);
+    shell.classList.toggle('slide-mode', content && it.type === 'slide');
+    // En pantalla completa, las diapositivas se ven en horizontal y las actividades vuelven a la orientación libre.
+    if (isFull() && screen.orientation?.lock) { if (content) screen.orientation.lock('landscape').catch(() => {}); else try { screen.orientation.unlock(); } catch { /* */ } }
     for (const f of decks.values()) f.show(live && f.src === it.data.src);
     if (!live) return;
     const f = deckOf(it), { from, to } = rangeOf(it, f.info?.n || it.data.n), s = state.sub || { i: from, step: 0 };
@@ -63,7 +75,7 @@ export async function play(root, code) {
 
   // Arma el PDF en el dispositivo con las diapositivas tal como quedaron en la presentación.
   async function downloadPdf(btn) {
-    const slides = items.filter((i) => i.type === 'slide'), label = btn.lastChild;
+    const slides = items.filter((i) => i.type === 'slide'), label = btn.lastChild, original = label.textContent;
     btn.disabled = true;
     try {
       if (!window.jspdf) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/jspdf.umd.min.js'; s.onload = res; s.onerror = rej; document.head.append(s); });
@@ -80,15 +92,28 @@ export async function play(root, code) {
       doc.save(`${(session.title || 'Presentación').replace(/[\\/:*?"<>|]/g, '').slice(0, 80)}.pdf`);
       toast('Se descargó la presentación', 'ok');
     } catch (e) { console.error(e); toast('No se pudo generar el PDF. Revisá tu conexión.', 'err'); }
-    label.textContent = 'Descargar la presentación en PDF'; btn.disabled = false;
+    label.textContent = original; btn.disabled = false;
   }
 
   // Las presentaciones HTML no se descargan en los celulares: se indica qué muestra la pantalla principal.
-  const rotateTip = () => h('p.p-rotate', h('span.p-rotate-ic', { 'aria-hidden': 'true' }), h('span', h('b', 'Girá el celular'), ' para ver las diapositivas más grandes. Si no gira, activá la rotación automática.'));
+  const fullTip = () => (!canFull || isFull() ? null : h('div.p-rotate', h('span.p-rotate-ic', { 'aria-hidden': 'true' }),
+    h('span', h('b', 'Ver en pantalla completa'), ' para que las diapositivas ocupen todo el celular, en horizontal.'),
+    h('button.btn.primary.small', { type: 'button', onclick: toggleFull }, 'Activar')));
   function webCard(it, sub) {
     const n = it.data.n, { from, to } = rangeOf(it, n), i = sub ? Math.max(from, Math.min(sub.i, to)) : null;
     return h('div.p-wait.p-web', h('div.p-badge', icon('web', 34)), h('h2', 'Mirá la pantalla principal'), h('p', it.data.name || 'Presentación'),
       n ? h('p.p-web-pos', i != null ? `Diapositiva ${i + 1} de ${n}` : `Diapositivas ${from + 1} a ${to + 1}`) : null);
+  }
+
+  // Al final: un botón por cada parte descargable. Las diapositivas en PDF se arman aquí; las HTML se abren listas para guardar.
+  function pdfButtons() {
+    const decksToPrint = [...new Map(items.filter((i) => i.type === 'web').map((i) => [i.data.src, i])).values()];
+    const hasSlides = items.some((i) => i.type === 'slide');
+    const one = decksToPrint.length + (hasSlides ? 1 : 0) === 1;
+    return h('div.pdf-list',
+      hasSlides && h('button.btn.primary.big.pdf-btn', { onclick: (e) => downloadPdf(e.currentTarget) }, icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : 'Descargar las diapositivas en PDF')),
+      decksToPrint.map((d) => h('button.btn.primary.big.pdf-btn', { onclick: () => printDeck(d.data.src, d.data.name).catch(() => toast('No se pudo abrir la presentación. Revisá tu conexión.', 'err')) },
+        icon('down', 18), h('span', one ? 'Descargar la presentación en PDF' : `Descargar «${d.data.name || 'Presentación'}» en PDF`))));
   }
 
   const wait = (title, text, ic) => h('div.p-wait', ic && h('div.p-badge', icon(ic, 34)), h('h2', title), text && h('p', text));
@@ -133,18 +158,18 @@ export async function play(root, code) {
       const sol = TYPES[it.type].scored && solution(it);
       return set(h('span.p-past', 'Repaso'), h('h2.p-q', it.data.q), verdict(it, mine[it.id]), sol && h('div.p-sol', h('p.eyebrow', 'Respuesta correcta'), sol));
     }
-    if (state.phase === 'lobby') return set(wait(`¡Ya estás dentro, ${name.split(' ')[0]}!`, 'La presentación empieza en un momento.', 'check'), rotateTip());
+    if (state.phase === 'lobby') return set(wait(`¡Ya estás dentro, ${name.split(' ')[0]}!`, 'La presentación empieza en un momento.', 'check'), fullTip());
     if (state.phase === 'board' || state.phase === 'end') {
       const r = state.board?.ranks?.[uid], end = state.phase === 'end';
       return set(h('div.p-wait.rank', !r && h('p.eyebrow', end ? 'Resultado final' : 'Clasificación'),
         r ? [h('p', end ? 'Terminaste en el lugar' : 'Vas en el lugar'), h('div.rank-n', String(r[0])), h('p', `con ${fmt(r[1])} puntos`)] : h('p', 'Todavía no tenés puntos en la tabla.'),
         end && h('p.muted', '¡Gracias por participar!'),
-        end && items.some((i) => i.type === 'slide') && h('button.btn.primary.big.pdf-btn', { onclick: (e) => downloadPdf(e.currentTarget) }, icon('down', 18), 'Descargar la presentación en PDF')));
+        end && pdfButtons()));
     }
     if (!item) return set(wait('Un momento', 'Quien presenta está preparando lo siguiente.', 'clock'));
     markSeen(item.id);
-    if (item.type === 'slide') return set(h('div.p-slide', h('img', { src: item.data.src, alt: 'Diapositiva actual' })));
-    if (item.type === 'web') return set(h('p.p-deck-cap', item.data.name || 'Presentación'), rotateTip());
+    if (item.type === 'slide') return set(h('div.p-slide', h('img', { src: item.data.src, alt: 'Diapositiva actual' })), fullTip());
+    if (item.type === 'web') return set(h('p.p-deck-cap', item.data.name || 'Presentación'), fullTip());
     if (state.phase === 'intro') {
       // La cuenta usa el reloj del celular desde que llega el aviso, por si la hora no coincide con la de quien presenta.
       const total = state.introSecs || introSecs(item), end = Date.now() + Math.min(total, Math.max(1, ((state.introEnds || 0) - Date.now()) / 1000)) * 1000;
@@ -189,6 +214,8 @@ export async function play(root, code) {
   }
 
   items.forEach((it) => { if (it.type === 'web') deckOf(it); });
+  const onFull = () => { if (fullBtn) put(fullBtn, icon(isFull() ? 'collapse' : 'expand', 18)); shown = ''; draw(); };
+  document.addEventListener('fullscreenchange', onFull);
   const un = store.watchSession(code, async (s) => {
     const prev = state; state = s;
     if (s.iv !== iv || (s.itemId && !items.some((i) => i.id === s.itemId))) { iv = s.iv; const snap = () => JSON.stringify(items.find((i) => i.id === s.itemId)); const was = snap(); await loadItems().catch(() => {}); if (snap() !== was) shown = ''; }
@@ -198,5 +225,5 @@ export async function play(root, code) {
     draw();
   });
   draw();
-  return () => { un(); clearInterval(tick); decks.forEach((f) => f.destroy()); };
+  return () => { un(); clearInterval(tick); decks.forEach((f) => f.destroy()); document.removeEventListener('fullscreenchange', onFull); if (isFull()) document.exitFullscreen().catch(() => {}); };
 }

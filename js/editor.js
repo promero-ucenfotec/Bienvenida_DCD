@@ -1,6 +1,6 @@
 // Editor de presentaciones. Cada cambio se guarda solo y se refleja en los demás administradores.
 import { store, uuid } from './store.js';
-import { h, put, icon, toast, sortable, confirmBox } from './ui.js';
+import { h, put, icon, toast, sortable, confirmBox, stable } from './ui.js';
 import { TYPES, ACTIVITY_TYPES, editorForm, stage, player, problem, titleOf, isContent } from './activities.js';
 import { DeckFrame, rangeOf } from './web.js';
 
@@ -322,7 +322,7 @@ export async function editor(root, pid) {
     const next = remote.map((r) => {
       const mine = items.find((i) => i.id === r.id);
       if (!mine) { changed = true; return r; }
-      if (pending.has(r.id) || JSON.stringify(mine) === JSON.stringify(r)) return mine;
+      if (pending.has(r.id) || stable(mine) === stable(r)) return mine;
       Object.assign(mine, r); changed = true; if (r.id === selId) selChanged = true;
       return mine;
     }).concat(items.filter((i) => pending.has(i.id) && !remote.some((r) => r.id === i.id)));

@@ -1,6 +1,6 @@
 // Vista de quien presenta. Varios administradores pueden abrir la misma sala y controlarla a la vez.
 import { store } from './store.js';
-import { h, put, icon, toast, fmt, confirmBox } from './ui.js';
+import { h, put, icon, toast, fmt, confirmBox, stable } from './ui.js';
 import { TYPES, INTRO, stage, problem, titleOf, isContent, introSecs, progressOf, doneOf } from './activities.js';
 import { DeckFrame, rangeOf } from './web.js';
 import { downloadResults } from './report.js';
@@ -21,7 +21,7 @@ export async function host(root, code) {
   const pid = session.presentation_id;
   let items = (await store.getItems(pid)).filter((i) => !problem(i));
   let state = session.state, players = [], answers = [], sig = '', barSig = '', ansEl, timerEl, drawer = false, busy = false, webBusy = false, live = null;
-  const decks = new Map();
+  const decks = new Map(), greeted = new Set();
 
   const stageEl = h('main.h-stage'), webLayer = h('div.h-web'), bar = h('footer.h-bar'), strip = h('aside.h-strip');
   const count = h('b', '0');
@@ -210,7 +210,7 @@ export async function host(root, code) {
       if (state.phase === 'lobby') {
         put(stageEl, h('div.lobby',
           h('div.lobby-join', h('div', h('p.lobby-lead', 'Unite desde tu celular'), h('p.lobby-url', (location.host + location.pathname).replace(/\/(index\.html)?$/, '')), h('p.lobby-code', prettyCode(code))), qr(joinUrl(code))),
-          h('div.lobby-people', players.length ? players.map((p) => h('span.person', p.name)) : h('p.empty-live', 'Esperando a que entren las primeras personas.'))));
+          h('div.lobby-people', players.length ? players.map((p) => { const fresh = !greeted.has(p.uid); greeted.add(p.uid); return h('span.person', { class: fresh ? 'new' : '' }, p.name); }) : h('p.empty-live', 'Esperando a que entren las primeras personas.'))));
       } else if (state.phase === 'board' || ended) put(stageEl, drawBoard(ended));
       else if (!it) put(stageEl, h('p.empty-live', 'Esta presentación no tiene contenido listo para mostrar.'));
       else if (it.type === 'slide') put(stageEl, h('img.h-slide', { src: it.data.src, alt: `Diapositiva ${i + 1}` }));
@@ -276,9 +276,12 @@ export async function host(root, code) {
     if (left <= 0) begin();
   }, 200);
 
-  const unS = store.watchSession(code, (s) => { if ((s.rev || 0) >= (state.rev || 0) && JSON.stringify(s) !== JSON.stringify(state)) { if (s.itemId !== state.itemId) answers = []; state = s; sig = ''; draw(); } });
+  const unS = store.watchSession(code, (s) => { if ((s.rev || 0) >= (state.rev || 0) && stable(s) !== stable(state)) { if (s.itemId !== state.itemId) answers = []; state = s; sig = ''; draw(); } });
   const unI = store.watchItems(pid, (list) => {
-    items = list.filter((i) => !problem(i)); preload(); sig = ''; draw();
+    const next = list.filter((i) => !problem(i));
+    // La consulta periódica trae la misma lista casi siempre: solo se redibuja si de verdad cambió algo.
+    if (stable(next.map(({ id, pos, type, data }) => [id, pos, type, data])) === stable(items.map(({ id, pos, type, data }) => [id, pos, type, data]))) return;
+    items = next; preload(); sig = ''; draw();
     state = { ...state, iv: Date.now() }; store.setState(code, state).catch(() => {});
   });
   const onKey = (e) => {

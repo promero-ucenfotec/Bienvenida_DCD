@@ -48,7 +48,9 @@ El botón **Excel** de la sala, o **Descargar resultados** en la biblioteca, gen
 
 Los datos de participación de cada sala (nombres, correos, respuestas y puntos) se borran solos 3 días después de terminarla; una sala que nunca se terminó se borra a los 7 días de abierta. Las presentaciones y los proyectos se conservan. Los plazos se cambian en `js/store.js` y en la tarea programada de `supabase/schema.sql`.
 
-Al terminar la sesión, cada participante puede descargar las diapositivas en PDF desde su dispositivo.
+Al terminar la sesión, cada participante puede descargar la presentación en PDF desde su dispositivo. Las diapositivas en PDF se arman en el celular; las presentaciones HTML se abren en una pestaña lista para «Guardar como PDF», con cada diapositiva en su estado final.
+
+En el celular, el botón de pantalla completa (en Android) hace que las diapositivas ocupen toda la pantalla en horizontal; al empezar una actividad la orientación vuelve a quedar libre. En iPhone el navegador no ofrece pantalla completa y todo se ve en vertical.
 
 El dominio de correo aceptado se cambia en `js/config.js` (`EMAIL_DOMAIN`).
 
