@@ -145,6 +145,8 @@ export const norm = (s) => String(s ?? '').trim().toLowerCase().normalize('NFD')
 // Reemplaza el contenido de un nodo ignorando valores vacíos.
 export function put(el, ...kids) { el.replaceChildren(...kids.flat(Infinity).filter((c) => c != null && c !== false)); return el; }
 Object.assign(P, {
+  web: 'M3 4.5h18v12H3zM8 21h8M12 16.5V21M7.5 8.5l2.5 2-2.5 2M12 12.5h4',
+  cut: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6M8.1 7.9 20 18M8.1 16.1 20 6',
   down: 'M12 4v12M7 11l5 5 5-5M4 20h16',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M20 20l-4-4',
   letters: 'M3 18l4-12 4 12M4.5 14h5M14 10h6l-6 8h6',

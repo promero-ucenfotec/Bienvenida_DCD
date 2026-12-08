@@ -1,7 +1,7 @@
 // Registro de resultados de una sala, descargable en Excel.
 import { store } from './store.js';
 import { toast } from './ui.js';
-import { TYPES, problem, titleOf } from './activities.js';
+import { TYPES, problem, titleOf, isContent } from './activities.js';
 
 const loadXlsx = () => window.XLSX ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/xlsx.mini.min.js'; s.onload = res; s.onerror = rej; document.head.append(s); });
 
@@ -9,7 +9,7 @@ export async function summary(code) {
   const session = await store.getSession(code);
   const items = (await store.getItems(session.presentation_id, true)).filter((i) => !problem(i));
   const [players, answers] = await Promise.all([store.getPlayers(code), store.getAnswers(code)]);
-  const acts = items.filter((i) => i.type !== 'slide'), scored = acts.filter((i) => TYPES[i.type].scored);
+  const acts = items.filter((i) => !isContent(i)), scored = acts.filter((i) => TYPES[i.type].scored);
   const ids = new Set(items.map((i) => i.id)), by = new Map();
   answers.forEach((a) => { if (!by.has(a.uid)) by.set(a.uid, {}); by.get(a.uid)[a.item_id] = a; });
   const rows = players.map((p) => {

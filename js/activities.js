@@ -3,7 +3,8 @@ import { h, put, icon, shape, shuffled, seeded, norm, sortable } from './ui.js';
 
 const pairsSeed = () => [{ a: '', b: '' }, { a: '', b: '' }, { a: '', b: '' }];
 export const TYPES = {
-  slide: { label: 'Diapositiva', icon: 'image' },
+  slide: { label: 'Diapositiva', icon: 'image', content: true },
+  web: { label: 'Presentación HTML', icon: 'web', content: true },
   quiz: { label: 'Opción múltiple', hint: 'Pregunta con respuesta correcta y puntos por rapidez', icon: 'quiz', scored: true,
     make: () => ({ q: '', options: [{ t: '', ok: true }, { t: '', ok: false }, { t: '', ok: false }, { t: '', ok: false }], time: 20 }) },
   poll: { label: 'Encuesta', hint: 'Votación en vivo, sin respuesta correcta', icon: 'bars', live: true,
@@ -25,7 +26,33 @@ export const TYPES = {
   letters: { label: 'Palabra secreta', hint: 'Ordenar las letras a partir de una pista', icon: 'letters', scored: true,
     make: () => ({ q: '', word: '', time: 30 }) },
 };
-export const ACTIVITY_TYPES = Object.keys(TYPES).filter((t) => t !== 'slide');
+export const ACTIVITY_TYPES = Object.keys(TYPES).filter((t) => !TYPES[t].content);
+export const isContent = (item) => !!TYPES[item?.type]?.content;
+
+// Lo que se anuncia antes de cada actividad, en la pantalla principal y en los celulares.
+export const INTRO = {
+  quiz: 'Elegí la respuesta correcta. Entre más rápido respondás, más puntos ganás.',
+  poll: 'Votá por la opción que más te represente. Los resultados aparecen en vivo.',
+  open: 'Escribí tu respuesta en pocas palabras. Todas aparecen en la pantalla principal.',
+  match: 'Ordená las tarjetas para que cada concepto quede junto a su pareja.',
+  fill: 'Tocá las palabras del banco para completar los espacios de la oración.',
+  order: 'Tocá las palabras en el orden correcto hasta formar la oración.',
+  pairs: 'Volteá las tarjetas de dos en dos hasta encontrar todas las parejas.',
+  frog: 'Respondé cada pregunta para que la rana salte. Cada error le quita una de sus tres vidas.',
+  soup: 'Encontrá las palabras escondidas deslizando el dedo sobre ellas.',
+  letters: 'Ordená las letras para descubrir la palabra secreta a partir de la pista.',
+};
+// Segundos de presentación previa; las actividades antiguas no tienen el campo y usan 5.
+export const introSecs = (item) => (isContent(item) ? 0 : item.data?.intro ?? 5);
+
+// Avance de una persona en una actividad (0 a 1) y si ya la terminó. No revela aciertos en las que se envían una sola vez.
+export function progressOf(item, a) {
+  if (!a) return 0;
+  if (item.type === 'frog') { const v = a.value || {}; return v.done ? 1 : Math.min(1, (v.k ?? v.ok ?? 0) / (v.n || 1)); }
+  if (item.type === 'pairs' || item.type === 'soup') return Math.min(1, a.frac || 0);
+  return 1;
+}
+export const doneOf = (item, a) => progressOf(item, a) >= 1;
 
 export const fillParts = (text) => String(text || '').split(/\[([^\]]+)\]/).map((s, i) => (i % 2 ? { blank: s.trim() } : { t: s })).filter((p) => p.blank || p.t);
 export const words = (s) => String(s || '').trim().split(/\s+/).filter(Boolean);
@@ -58,6 +85,7 @@ export function problem(item) {
   const d = item.data || {};
   switch (item.type) {
     case 'slide': return null;
+    case 'web': return item.data?.src ? null : 'Falta el archivo HTML';
     case 'quiz': if (!d.q?.trim()) return 'Falta la pregunta'; if (goodOpts(d).length < 2) return 'Agregá al menos dos opciones'; return goodOpts(d).some((o) => o.ok) ? null : 'Marcá la opción correcta';
     case 'poll': if (!d.q?.trim()) return 'Falta la pregunta'; return goodOpts(d).length < 2 ? 'Agregá al menos dos opciones' : null;
     case 'open': return d.q?.trim() ? null : 'Falta la pregunta';
@@ -70,7 +98,7 @@ export function problem(item) {
   }
   return null;
 }
-export const titleOf = (item) => (item.type === 'slide' ? 'Diapositiva' : item.data?.q?.trim() || TYPES[item.type].label);
+export const titleOf = (item) => (item.type === 'slide' ? 'Diapositiva' : item.type === 'web' ? item.data?.name || 'Presentación HTML' : item.data?.q?.trim() || TYPES[item.type].label);
 
 /* ------------------------------------------------------------ formulario */
 const TIMES = [[0, 'Sin límite'], [10, '10 segundos'], [20, '20 segundos'], [30, '30 segundos'], [45, '45 segundos'], [60, '1 minuto'], [90, '1 minuto y medio'], [120, '2 minutos'], [180, '3 minutos']];
@@ -127,6 +155,7 @@ export function editorForm(item, commit) {
   if (item.type === 'soup') out.push(field('Palabras escondidas', inp(d, 'words', 'rúbrica, evidencia, criterio', true), 'Hasta ocho palabras de 3 a 10 letras, separadas por coma. Las tildes se quitan en la cuadrícula.'));
   if (item.type === 'letters') out.push(field('Palabra secreta', inp(d, 'word', 'RÚBRICA'), 'Cada persona recibe las letras revueltas.'));
   if (item.type !== 'slide') out.push(field('Tiempo para responder', sel(d, 'time', TIMES, true)));
+  if (item.type !== 'slide') { d.intro ??= 5; out.push(field('Presentación antes de empezar', sel(d, 'intro', [[0, 'Sin presentación'], [3, '3 segundos'], [5, '5 segundos'], [8, '8 segundos'], [10, '10 segundos']], true), 'Anuncia el tipo de actividad y lo que hay que hacer, con una cuenta regresiva.')); }
   return h('div.form', out);
 }
 
@@ -322,7 +351,7 @@ export function player(item, ctx) {
     if (ctx.rec) return { el: h('div.p-act', h('div.pond.done', frog(), h('h3', `${ctx.rec.value?.ok ?? 0} de ${n} saltos correctos`), h('p', 'Ya completaste este recorrido.'))) };
     let i = 0, ok = 0, lives = 3, lock = false;
     const el = h('div.p-act');
-    const finish = () => { if (!ok) ctx.submit({ ok: 0, n }, 0); put(el, h('div.pond.done', frog(), h('h3', ok === n ? '¡La rana cruzó el estanque!' : `${ok} de ${n} saltos correctos`), h('p', lives ? 'Mirá la pantalla principal para ver los resultados.' : 'Se acabaron las vidas.'))); };
+    const finish = () => { put(el, h('div.pond.done', frog(), h('h3', ok === n ? '¡La rana cruzó el estanque!' : `${ok} de ${n} saltos correctos`), h('p', lives ? 'Mirá la pantalla principal para ver los resultados.' : 'Se acabaron las vidas.'))); };
     const draw = () => {
       if (i >= n || lives <= 0) return finish();
       const x = qs[i], opts = x.options.map((t, k) => ({ t, k })).filter((o) => o.t?.trim()), ord = shuffled(opts.length, seed + i);
@@ -332,8 +361,9 @@ export function player(item, ctx) {
         if (o.k === x.ok) {
           const a = me.getBoundingClientRect(), b = pad.getBoundingClientRect();
           me.style.setProperty('--dx', `${b.left + b.width / 2 - a.left - a.width / 2}px`); me.style.setProperty('--dy', `${b.top + b.height / 2 - a.top - a.height / 2}px`);
-          me.classList.add('hop'); pad.classList.add('good'); ok++; ctx.submit({ ok, n }, ok / n);
+          me.classList.add('hop'); pad.classList.add('good'); ok++;
         } else { pad.classList.add('sink'); me.classList.add('oops'); lives--; }
+        ctx.submit({ ok, n, k: i + 1, done: i + 1 >= n || lives <= 0 }, ok / n);
         setTimeout(() => { i++; lock = false; draw(); }, 750);
       } }, h('span', o.t)); return pad; });
       put(el, h('div.pond',

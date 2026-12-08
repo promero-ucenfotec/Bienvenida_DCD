@@ -1,7 +1,10 @@
 // Editor de presentaciones. Cada cambio se guarda solo y se refleja en los demás administradores.
 import { store, uuid } from './store.js';
 import { h, put, icon, toast, sortable, confirmBox } from './ui.js';
-import { TYPES, ACTIVITY_TYPES, editorForm, stage, player, problem, titleOf } from './activities.js';
+import { TYPES, ACTIVITY_TYPES, editorForm, stage, player, problem, titleOf, isContent } from './activities.js';
+import { DeckFrame, rangeOf } from './web.js';
+
+const isHtml = (f) => /\.html?$/i.test(f.name) || f.type === 'text/html';
 
 const canvasBlob = (c, type, q) => new Promise((r) => c.toBlob(r, type, q));
 async function exportCanvas(src, w, hh) {
@@ -37,7 +40,7 @@ export async function editor(root, pid) {
   let pres = await store.getPresentation(pid).catch(() => null);
   if (!pres) { root.append(h('main.center-page', h('div.card.narrow', h('h2', 'No encontramos esta presentación'), h('a.btn.primary.block', { href: '#/admin' }, 'Volver a mis presentaciones')))); return; }
   let items = await store.getItems(pid), selId = items[0]?.id || null, view = 'screen';
-  const pending = new Map();
+  const pending = new Map(), decks = new Map();
 
   const status = h('span.save-state', 'Guardado');
   const setStatus = () => { status.textContent = pending.size ? 'Guardando…' : 'Guardado'; status.classList.toggle('busy', !!pending.size); };
@@ -58,7 +61,7 @@ export async function editor(root, pid) {
   /* ---- estructura */
   const titleIn = h('input.title-in', { value: pres.title, 'aria-label': 'Título de la presentación', placeholder: 'Presentación sin título' });
   let tt; titleIn.addEventListener('input', () => { clearTimeout(tt); tt = setTimeout(() => store.updatePresentation(pid, { title: titleIn.value.trim() || 'Presentación sin título' }).catch(() => {}), 500); });
-  const fileIn = h('input', { type: 'file', accept: '.pdf,application/pdf,image/*', multiple: true, hidden: true, onchange: (e) => { importFiles([...e.target.files]); e.target.value = ''; } });
+  const fileIn = h('input', { type: 'file', accept: '.pdf,application/pdf,.html,.htm,text/html,image/*', multiple: true, hidden: true, onchange: (e) => { importFiles([...e.target.files]); e.target.value = ''; } });
   const film = h('div.film-list'), canvas = h('section.ed-canvas'), side = h('aside.ed-side');
   const menu = h('div.add-menu', { hidden: true }, ACTIVITY_TYPES.map((t) => h('button', { type: 'button', onclick: () => { menu.hidden = true; addActivity(t); } },
     h('span.add-ic', { class: 't-' + t }, icon(TYPES[t].icon, 20)), h('span', h('b', TYPES[t].label), h('small', TYPES[t].hint)))));
@@ -75,7 +78,7 @@ export async function editor(root, pid) {
     h('header.ed-top',
       h('a.icon-btn', { href: '#/admin', title: 'Mis presentaciones' }, icon('back')),
       titleIn, status,
-      h('button.btn.ghost', { type: 'button', onclick: () => fileIn.click() }, icon('upload', 18), 'Subir PDF o imágenes'),
+      h('button.btn.ghost', { type: 'button', onclick: () => fileIn.click() }, icon('upload', 18), 'Subir PDF o HTML'),
       h('button.btn.primary', { type: 'button', onclick: present }, icon('play', 16), 'Presentar')),
     h('nav.ed-film', film, h('div.film-add', addBtn)), menu,
     canvas, side, fileIn);
@@ -97,6 +100,7 @@ export async function editor(root, pid) {
         onclick: () => select(it.id), onkeydown: (e) => { if (e.key === 'Enter') select(it.id); if (e.key === 'Delete') remove(it); } },
         h('span.film-n', String(i + 1)),
         it.type === 'slide' ? h('span.film-thumb', it.thumb ? h('img', { src: it.thumb, alt: '', draggable: false }) : icon('image'))
+          : it.type === 'web' ? h('span.film-thumb.act.t-web', icon('web', 20), h('small', rangeLabel(it)), h('em', titleOf(it)))
           : h('span.film-thumb.act', { class: 't-' + it.type }, icon(TYPES[it.type].icon, 20), h('small', TYPES[it.type].label), h('em', it.data.q || '')),
         bad && h('span.film-warn', { title: bad }, '!'));
       return it.id === selId ? [el, h('button.film-plus', { type: 'button', title: 'Agregar una actividad después de este elemento', onclick: (e) => { e.stopPropagation(); openMenu(e.currentTarget, true); } }, icon('plus', 14), 'Agregar aquí')] : el;
@@ -109,18 +113,19 @@ export async function editor(root, pid) {
     if (!it) {
       put(canvas, h('div.drop-hero', { onclick: () => fileIn.click(), role: 'button', tabindex: '0' },
         h('div.drop-art', h('span.c0'), h('span.c1'), h('span.c2')),
-        h('h2', 'Arrastrá aquí tu presentación en PDF'),
-        h('p', 'En PowerPoint: Archivo → Guardar como → PDF. Cada página se convierte en una diapositiva.'),
+        h('h2', 'Arrastrá aquí tu presentación en PDF o HTML'),
+        h('p', 'Desde PowerPoint: Archivo → Guardar como → PDF, y cada página se convierte en una diapositiva. Una presentación HTML conserva sus animaciones.'),
         h('span.btn.primary', icon('upload', 18), 'Elegir archivo')));
       return;
     }
     const bad = problem(it);
     const tools = h('div.canvas-tools',
       h('span.canvas-kind', icon(TYPES[it.type].icon, 18), TYPES[it.type].label),
-      it.type !== 'slide' && h('div.seg', { role: 'tablist' }, [['screen', 'Pantalla'], ['phone', 'Celular']].map(([v, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(view === v), onclick: () => { view = v; drawCanvas(); } }, l))),
+      !isContent(it) && h('div.seg', { role: 'tablist' }, [['screen', 'Pantalla'], ['phone', 'Celular']].map(([v, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(view === v), onclick: () => { view = v; drawCanvas(); } }, l))),
       h('span.grow'),
       h('button.icon-btn', { title: 'Duplicar', onclick: () => duplicate(it) }, icon('copy', 18)),
       h('button.icon-btn', { title: 'Eliminar', onclick: () => remove(it) }, icon('trash', 18)));
+    if (it.type === 'web') return drawWeb(it, tools);
     let frame;
     if (it.type === 'slide') frame = h('div.frame.slide', h('img', { src: it.data.src, alt: 'Diapositiva' }));
     else if (view === 'phone') frame = h('div.phone', h('div.play.mini', h('header.p-top', h('span.p-name', 'Participante'), h('span.p-score', h('b', '0'), ' pts')), h('div.p-body', h('h2.p-q', it.data.q), bad ? h('p.p-hint', bad) : player(it, { uid: 'vista', submit() {} }).el)));
@@ -135,6 +140,7 @@ export async function editor(root, pid) {
     const at = fields().indexOf(document.activeElement), caret = at >= 0 ? document.activeElement.selectionStart : null;
     if (at >= 0) queueMicrotask(() => { const f = fields()[at]; if (!f) return; f.focus(); try { if (caret != null) f.setSelectionRange(caret, caret); } catch { /* */ } });
     if (!it) return put(side, h('div.side-empty', h('h3', 'Empezá por el contenido'), h('p', 'Subí un PDF o agregá una actividad. Después podés ordenar todo arrastrando en la columna izquierda.')));
+    if (it.type === 'web') return drawWebSide(it);
     if (it.type === 'slide') {
       const pick = h('input', { type: 'file', accept: '.pdf,application/pdf,image/*', hidden: true, onchange: (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) replaceSlide(it, f); } });
       return put(side, h('h3', 'Diapositiva'), h('p.muted', 'Las personas la ven en su dispositivo mientras está en pantalla. Arrastrala en la columna izquierda para cambiarla de lugar.'),
@@ -157,7 +163,7 @@ export async function editor(root, pid) {
     items.push(it); sort(); touch(it, true); select(it.id);
   }
   async function remove(it) {
-    if (!(await confirmBox('¿Eliminar este elemento?', it.type === 'slide' ? 'La diapositiva se quita de la presentación.' : 'La actividad y su configuración se pierden.'))) return;
+    if (!(await confirmBox('¿Eliminar este elemento?', it.type === 'slide' ? 'La diapositiva se quita de la presentación.' : it.type === 'web' ? 'Este bloque de la presentación HTML se quita; los demás bloques del mismo archivo se conservan.' : 'La actividad y su configuración se pierden.'))) return;
     const i = items.indexOf(it); items.splice(i, 1); clearTimeout(pending.get(it.id)); pending.delete(it.id);
     store.deleteItem(it.id).catch(() => toast('No se pudo eliminar.', 'err'));
     select(items[Math.min(i, items.length - 1)]?.id || null);
@@ -175,6 +181,7 @@ export async function editor(root, pid) {
   async function importFiles(files) {
     const ppt = files.find((f) => /\.pptx?$/i.test(f.name));
     if (ppt) toast('Guardá el PowerPoint como PDF (Archivo → Guardar como) y subí ese archivo.', 'err');
+    for (const f of files.filter(isHtml)) await importHtml(f);
     files = files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || f.type.startsWith('image/'));
     if (!files.length) return;
     const note = toast('Preparando diapositivas…'); note.classList.add('sticky');
@@ -192,6 +199,107 @@ export async function editor(root, pid) {
     } catch (e) { console.error(e); toast('No se pudo leer el archivo. Probá exportarlo de nuevo como PDF.', 'err'); }
     note.remove();
   }
+  /* ---- presentaciones HTML */
+  const rangeLabel = (it) => {
+    const n = decks.get(it.data.src)?.info?.n || it.data.n, { from, to } = rangeOf(it, n);
+    return !n && !it.data.to ? (from ? `Desde la diapositiva ${from + 1}` : 'Presentación HTML') : from === to ? `Diapositiva ${from + 1}` : `Diapositivas ${from + 1} a ${to + 1}`;
+  };
+  async function importHtml(f) {
+    if (f.size > 45e6) return toast(`«${f.name}» pesa más de 45 MB. Reducí las imágenes incrustadas y volvé a subirlo.`, 'err');
+    const note = toast('Subiendo la presentación HTML…'); note.classList.add('sticky');
+    try {
+      const head = await f.slice(0, 200000).text();
+      const name = (head.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || f.name.replace(/\.html?$/i, '')).trim();
+      const src = await store.uploadImage(pid, new Blob([f], { type: 'text/html' }));
+      const it = { id: uuid(), presentation_id: pid, pos: posAfter(selId)[0], type: 'web', data: { src, name, n: null, from: 1, to: null }, thumb: null };
+      items.push(it); sort(); await store.saveItem(it); select(it.id);
+      toast('Se agregó la presentación HTML', 'ok');
+    } catch (e) { console.error(e); toast('No se pudo subir la presentación HTML.', 'err'); }
+    note.remove();
+  }
+  // Un marco por archivo; se reutiliza al cambiar entre bloques del mismo archivo para no recargarlo.
+  function deckOf(it) {
+    const src = it.data.src;
+    if (!decks.has(src)) decks.set(src, new DeckFrame(src, {
+      onNav: (dir) => { const s = sel(); if (s?.data?.src === src) previewStep(s, dir); },
+      onInfo: (info) => {
+        const s = sel(), f = decks.get(src);
+        if (!info) return toast('No se pudo cargar la presentación HTML.', 'err');
+        items.filter((x) => x.data?.src === src && x.data.n !== info.n).forEach((x) => { x.data.n = info.n; touch(x); });
+        if (s?.data?.src === src) { if (!f.target) f.goto(rangeOf(s, info.n).from, 0); updateWebPos(s); }
+        drawFilm();
+      },
+    }));
+    return decks.get(src);
+  }
+  function updateWebPos(it) {
+    const el = canvas.querySelector('.web-pos'), f = decks.get(it.data.src);
+    if (!el || !f) return;
+    const { from, to } = rangeOf(it, f.info?.n);
+    el.textContent = !f.ready ? 'Cargando la presentación…' : `Diapositiva ${f.info.i + 1} de ${f.info.n} · este bloque va de la ${from + 1} a la ${to + 1}`;
+  }
+  async function previewStep(it, dir) {
+    const f = deckOf(it); if (!f.ready) return;
+    const { from, to } = rangeOf(it, f.info.n), b = f.info;
+    if (dir > 0 ? b.i >= to && b.last : b.i <= from && b.first) return;
+    const r = await f.cmd(dir > 0 ? 'next' : 'prev');
+    if (r && (r.i > to || r.i < from)) { f.target = ''; await f.goto(dir > 0 ? to : from, dir > 0 ? 'end' : 0); }
+    f.target = JSON.stringify([f.info.i, f.info.step]); updateWebPos(it);
+  }
+  // Mover un iframe en la página lo recarga: el área de vista previa se conserva y solo se cambia lo de alrededor.
+  function drawWeb(it, tools) {
+    const f = deckOf(it);
+    let area = canvas.querySelector(':scope > .canvas-area.web');
+    if (!area || area.dataset.src !== it.data.src) { f.ready = false; f.target = ''; area = h('div.canvas-area.web', { 'data-src': it.data.src }, h('div.frame.web', f.el)); }
+    const nav = h('div.web-nav',
+      h('button.icon-btn', { type: 'button', title: 'Anterior', onclick: () => previewStep(it, -1) }, icon('left')),
+      h('span.web-pos'),
+      h('button.icon-btn', { type: 'button', title: 'Siguiente', onclick: () => previewStep(it, 1) }, icon('right')));
+    [...canvas.children].forEach((c) => { if (c !== area) c.remove(); });
+    if (!area.isConnected) canvas.append(area);
+    canvas.insertBefore(tools, area); area.after(nav);
+    if (f.ready) { const { from } = rangeOf(it, f.info?.n); const k = f.info && f.info.i >= from && f.info.i <= rangeOf(it, f.info.n).to; if (!k) f.goto(from, 0); }
+    updateWebPos(it);
+  }
+  function drawWebSide(it) {
+    const f = deckOf(it), n = f.info?.n || it.data.n, { from, to } = rangeOf(it, n);
+    const num = (key, value, label) => h('label.field', h('span.lbl', label), h('input.inp', { type: 'number', min: 1, max: n || null, value, onchange: (e) => {
+      const v = Math.max(1, Math.min(+e.target.value || 1, n || 9999));
+      it.data[key] = v; if (key === 'from' && (it.data.to || 1e9) < v) it.data.to = v; if (key === 'to' && it.data.from > v) it.data.from = v;
+      touch(it, true); f.target = ''; f.goto(rangeOf(it, n).from, 0); drawFilm(); drawSide(); updateWebPos(it);
+    } }));
+    const pick = h('input', { type: 'file', accept: '.html,.htm,text/html', hidden: true, onchange: (e) => { const x = e.target.files[0]; e.target.value = ''; if (x) replaceHtml(it, x); } });
+    return put(side, h('h3', 'Presentación HTML'), h('p.web-name', titleOf(it)),
+      h('div.form',
+        h('div.pair-row', num('from', from + 1, 'Desde la diapositiva'), num('to', to + 1, 'Hasta la diapositiva')),
+        h('div.field', h('span.lbl', 'Intercalar actividades'),
+          h('p.hint', 'Navegá la vista previa hasta la diapositiva donde querés hacer una pausa y dividí ahí el bloque. Después agregá la actividad entre los dos bloques.'),
+          h('button.btn.soft', { type: 'button', onclick: () => split(it) }, icon('cut', 18), 'Dividir después de esta diapositiva')),
+        h('div.field', h('span.lbl', 'Archivo'),
+          h('button.btn.ghost', { type: 'button', onclick: () => pick.click() }, icon('swap', 18), 'Reemplazar archivo HTML'), pick,
+          h('p.hint', 'Mientras se muestra, cada celular indica en qué diapositiva va la pantalla principal. El archivo solo se descarga en los equipos de quienes presentan.'))));
+  }
+  function split(it) {
+    const f = deckOf(it);
+    if (!f.ready) return toast('Esperá a que cargue la vista previa de la presentación.', 'err');
+    const { from, to } = rangeOf(it, f.info?.n), k = f.info?.i ?? from;
+    if (k >= to) return toast('Navegá a una diapositiva anterior a la última del bloque para dividirlo.', 'err');
+    const rest = { id: uuid(), presentation_id: pid, pos: posAfter(it.id)[0], type: 'web', data: { ...it.data, from: k + 2, to: it.data.to }, thumb: null };
+    it.data.from = from + 1; it.data.to = k + 1;
+    items.push(rest); sort(); touch(it, true); touch(rest, true); drawFilm(); drawSide(); updateWebPos(it);
+    toast(`Bloque dividido después de la diapositiva ${k + 1}. Usá «Agregar aquí» para intercalar una actividad.`, 'ok');
+  }
+  async function replaceHtml(it, file) {
+    const note = toast('Reemplazando la presentación HTML…'); note.classList.add('sticky');
+    try {
+      const old = it.data.src, src = await store.uploadImage(pid, new Blob([file], { type: 'text/html' }));
+      const name = ((await file.slice(0, 200000).text()).match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || file.name.replace(/\.html?$/i, '')).trim();
+      items.filter((x) => x.data?.src === old).forEach((x) => { x.data = { ...x.data, src, name, n: null }; touch(x, true); });
+      decks.get(old)?.destroy(); decks.delete(old); drawAll(); toast('Presentación reemplazada', 'ok');
+    } catch (e) { console.error(e); toast('No se pudo subir el archivo.', 'err'); }
+    note.remove();
+  }
+
   async function present() {
     const ready = items.filter((i) => !problem(i));
     if (!ready.length) return toast('Agregá al menos una diapositiva o una actividad completa.', 'err');
@@ -227,5 +335,5 @@ export async function editor(root, pid) {
   const unP = store.watchPresentation(pid, (p) => { if (p && document.activeElement !== titleIn) { pres = p; titleIn.value = p.title; } });
 
   drawAll();
-  return () => { unI(); unP(); document.removeEventListener('click', closeMenu); pending.forEach((t, id) => { clearTimeout(t); flush(id); }); };
+  return () => { unI(); unP(); decks.forEach((f) => f.destroy()); document.removeEventListener('click', closeMenu); pending.forEach((t, id) => { clearTimeout(t); flush(id); }); };
 }

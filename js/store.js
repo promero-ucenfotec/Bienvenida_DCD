@@ -233,9 +233,11 @@ function supaStore() {
     },
     async deleteItem(id) { ok(await sb.from('items').delete().eq('id', id)); },
     async uploadImage(pid, blob) {
-      const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+      const html = blob.type.startsWith('text/html');
+      const ext = html ? 'html' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
       const path = `${pid}/${uuid()}.${ext}`;
-      ok(await sb.storage.from('slides').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' }));
+      // Las presentaciones HTML se guardan como texto: nunca se abren directo desde el almacenamiento, solo dentro del marco aislado.
+      ok(await sb.storage.from('slides').upload(path, blob, { contentType: html ? 'text/plain;charset=utf-8' : blob.type, cacheControl: '31536000' }));
       return sb.storage.from('slides').getPublicUrl(path).data.publicUrl;
     },
 
@@ -285,15 +287,15 @@ function supaStore() {
     async markSeen(code, seen) { ok(await sb.rpc('mark_seen', { p_code: code, p_uid: myUid(), p_seen: seen })); },
     async getPlayers(code) { return ok(await sb.from('players').select('uid,name,email,seen,joined_at').eq('session_code', code).order('joined_at').limit(2000)); },
     async answer(code, itemId, rec) {
-      ok(await sb.from('answers').upsert({ session_code: code, item_id: itemId, uid: myUid(), name: rec.name, value: rec.value, frac: rec.frac, pts: rec.pts }));
+      ok(await sb.from('answers').upsert({ session_code: code, item_id: itemId, uid: myUid(), name: rec.name, value: rec.value, frac: rec.frac, pts: rec.pts, ms: rec.ms ?? null }));
     },
     async getAnswers(code, itemId) {
-      let q = sb.from('answers').select('item_id,uid,name,value,frac,pts').eq('session_code', code).limit(20000);
+      let q = sb.from('answers').select('item_id,uid,name,value,frac,pts,ms').eq('session_code', code).limit(20000);
       if (itemId) q = q.eq('item_id', itemId);
       return ok(await q);
     },
     async myAnswers(code) {
-      const rows = ok(await sb.from('answers').select('item_id,uid,name,value,frac,pts').eq('session_code', code).eq('uid', myUid()));
+      const rows = ok(await sb.from('answers').select('item_id,uid,name,value,frac,pts,ms').eq('session_code', code).eq('uid', myUid()));
       return Object.fromEntries(rows.map((r) => [r.item_id, r]));
     },
   };

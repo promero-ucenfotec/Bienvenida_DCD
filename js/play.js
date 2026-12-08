@@ -1,7 +1,8 @@
 // Vista del participante: sigue lo que marca quien presenta y puede repasar lo ya visto.
 import { store, myUid, box } from './store.js';
 import { h, put, icon, toast, fmt } from './ui.js';
-import { TYPES, player, solution, problem } from './activities.js';
+import { TYPES, INTRO, player, solution, problem, isContent, introSecs } from './activities.js';
+import { rangeOf } from './web.js';
 
 export async function play(root, code) {
   const name = box.getItem('pulso.name'), email = box.getItem('pulso.email');
@@ -29,8 +30,14 @@ export async function play(root, code) {
   function elapsed(item) { return (Date.now() - (starts[item.id + ':' + state.startedAt] ?? Date.now())) / 1000; }
   function submit(item, value, frac) {
     const t = item.data.time || 0, speed = t ? 1 - 0.5 * Math.min(1, elapsed(item) / t) : 1;
-    const rec = { name, value, frac, pts: frac == null ? 0 : Math.round(1000 * frac * speed) };
-    if (mine[item.id] && TYPES[item.type].continuous && frac != null && (mine[item.id].frac || 0) >= frac) return;
+    const prev = mine[item.id];
+    let pts = frac == null ? 0 : Math.round(1000 * frac * speed);
+    // En las actividades continuas el puntaje nunca baja; el avance sí se registra aunque no sume.
+    if (prev && TYPES[item.type].continuous && frac != null) {
+      if (frac < (prev.frac || 0)) return;
+      if (frac === prev.frac) { if (JSON.stringify(value) === JSON.stringify(prev.value)) return; pts = prev.pts; }
+    }
+    const rec = { name, value, frac, pts, ms: Math.round(elapsed(item) * 1000) };
     mine[item.id] = rec; scoreEl.textContent = fmt(total());
     store.answer(code, item.id, rec).catch(() => toast('No se pudo enviar. Revisá tu conexión.', 'err'));
     if (!TYPES[item.type].continuous) draw();
@@ -58,6 +65,13 @@ export async function play(root, code) {
     label.textContent = 'Descargar la presentación en PDF'; btn.disabled = false;
   }
 
+  // Las presentaciones HTML no se descargan en los celulares: se indica qué muestra la pantalla principal.
+  function webCard(it, sub) {
+    const n = it.data.n, { from, to } = rangeOf(it, n), i = sub ? Math.max(from, Math.min(sub.i, to)) : null;
+    return h('div.p-wait.p-web', h('div.p-badge', icon('web', 34)), h('h2', 'Mirá la pantalla principal'), h('p', it.data.name || 'Presentación'),
+      n ? h('p.p-web-pos', i != null ? `Diapositiva ${i + 1} de ${n}` : `Diapositivas ${from + 1} a ${to + 1}`) : null);
+  }
+
   const wait = (title, text, ic) => h('div.p-wait', ic && h('div.p-badge', icon(ic, 34)), h('h2', title), text && h('p', text));
   function verdict(item, rec) {
     if (!TYPES[item.type].scored) return rec ? wait('¡Gracias por participar!', 'Los resultados están en la pantalla principal.', 'chart') : h('div.verdict.miss', h('h2', 'Sin respuesta'), h('p', 'No participaste en esta actividad.'));
@@ -69,7 +83,7 @@ export async function play(root, code) {
   const rankLine = () => { const r = state.board?.ranks?.[uid]; return r && h('div.p-rank', h('b', `${r[0]}.º`), h('span', `lugar entre ${Object.keys(state.board.ranks).length} · ${fmt(r[1])} puntos`)); };
 
   function drawNav() {
-    const li = liveIdx(), running = ['slide', 'active', 'reveal', 'board'].includes(state.phase) && li >= 0;
+    const li = liveIdx(), running = ['slide', 'intro', 'active', 'reveal', 'board'].includes(state.phase) && li >= 0;
     nav.hidden = !running || (li === 0 && !browse);
     if (nav.hidden) return;
     const bi = browse ? items.findIndex((i) => i.id === browse) : li;
@@ -84,7 +98,7 @@ export async function play(root, code) {
   function draw() {
     if (browse && (items.findIndex((i) => i.id === browse) < 0 || items.findIndex((i) => i.id === browse) >= liveIdx() || state.phase === 'end')) browse = null;
     const item = items.find((i) => i.id === state.itemId), rec = item && mine[item.id];
-    const key = [browse, state.phase, state.itemId, state.startedAt, !!rec && !TYPES[item?.type]?.continuous, ['board', 'end', 'reveal'].includes(state.phase) ? state.rev : ''].join('|');
+    const key = [browse, state.phase, state.itemId, state.startedAt, state.introEnds, item?.type === 'web' ? state.sub?.i : '', !!rec && !TYPES[item?.type]?.continuous, ['board', 'end', 'reveal'].includes(state.phase) ? state.rev : ''].join('|');
     drawNav();
     if (key === shown) return;
     // Si llega el cierre con una respuesta a medio hacer, se envía tal como está.
@@ -96,6 +110,7 @@ export async function play(root, code) {
     if (browse) {
       const it = items.find((i) => i.id === browse);
       if (it.type === 'slide') return set(h('span.p-past', 'Repaso'), h('div.p-slide', h('img', { src: it.data.src, alt: 'Diapositiva' })));
+      if (it.type === 'web') return set(h('span.p-past', 'Repaso'), webCard(it, null));
       const sol = TYPES[it.type].scored && solution(it);
       return set(h('span.p-past', 'Repaso'), h('h2.p-q', it.data.q), verdict(it, mine[it.id]), sol && h('div.p-sol', h('p.eyebrow', 'Respuesta correcta'), sol));
     }
@@ -110,6 +125,21 @@ export async function play(root, code) {
     if (!item) return set(wait('Un momento', 'Quien presenta está preparando lo siguiente.', 'clock'));
     markSeen(item.id);
     if (item.type === 'slide') return set(h('div.p-slide', h('img', { src: item.data.src, alt: 'Diapositiva actual' })));
+    if (item.type === 'web') return set(webCard(item, state.sub));
+    if (state.phase === 'intro') {
+      // La cuenta usa el reloj del celular desde que llega el aviso, por si la hora no coincide con la de quien presenta.
+      const total = state.introSecs || introSecs(item), end = Date.now() + Math.min(total, Math.max(1, ((state.introEnds || 0) - Date.now()) / 1000)) * 1000;
+      const acts = items.filter((x) => !isContent(x)), num = h('b', String(total));
+      set(h('div.p-intro', { class: 't-' + item.type },
+        h('span.p-intro-tile', icon(TYPES[item.type].icon, 40)),
+        h('p.p-intro-kicker', `Actividad ${acts.indexOf(item) + 1} de ${acts.length}`),
+        h('h2', TYPES[item.type].label),
+        h('p.p-intro-desc', INTRO[item.type]),
+        h('div.p-intro-count', h('span', 'Empieza en'), num)));
+      const step = () => { const s = Math.ceil((end - Date.now()) / 1000); num.textContent = s > 0 ? String(s) : '¡Ya!'; };
+      step(); tick = setInterval(step, 250);
+      return;
+    }
 
     const T = TYPES[item.type], head = h('h2.p-q', item.data.q);
     if (state.phase === 'reveal') {
@@ -143,7 +173,8 @@ export async function play(root, code) {
     const prev = state; state = s;
     if (s.iv !== iv || (s.itemId && !items.some((i) => i.id === s.itemId))) { iv = s.iv; const snap = () => JSON.stringify(items.find((i) => i.id === s.itemId)); const was = snap(); await loadItems().catch(() => {}); if (snap() !== was) shown = ''; }
     // Una actividad nueva trae de vuelta al en vivo a quien estaba repasando.
-    if (browse && s.itemId !== prev.itemId && items.find((i) => i.id === s.itemId)?.type !== 'slide') { browse = null; toast('Empezó una actividad nueva'); }
+    const nowItem = items.find((i) => i.id === s.itemId);
+    if (browse && s.itemId !== prev.itemId && nowItem && !isContent(nowItem)) { browse = null; toast('Empezó una actividad nueva'); }
     draw();
   });
   draw();

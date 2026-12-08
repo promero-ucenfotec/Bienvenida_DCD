@@ -61,6 +61,7 @@ create table if not exists answers (
   created_at timestamptz not null default now(),
   primary key (session_code, item_id, uid)
 );
+alter table answers add column if not exists ms integer;
 create index if not exists answers_session_item_idx on answers(session_code, item_id);
 
 -- Seguridad: los administradores (usuarios con correo y contraseña) gestionan todo;
