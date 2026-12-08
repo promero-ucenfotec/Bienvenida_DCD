@@ -59,12 +59,15 @@ window.addEventListener('touchstart', function(e){ e.stopImmediatePropagation();
 window.addEventListener('touchend', function(e){ e.stopImmediatePropagation(); var dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) send({ type: 'nav', dir: dx < 0 ? 1 : -1 }); }, true);
 window.addEventListener('message', async function(e){
   var m = e.data; if (!m || !m.td || !m.cmd) return;
-  try { if (m.cmd === 'next') await move(1); else if (m.cmd === 'prev') await move(-1); else if (m.cmd === 'go') await go(m.i, m.step); } catch(x){}
+  try { if (m.cmd === 'next') await move(1); else if (m.cmd === 'prev') await move(-1); else if (m.cmd === 'go') await go(m.i, m.step); else if (m.cmd === 'resize') fit(); } catch(x){}
   send({ type: 'reply', id: m.id, info: info() });
 });
 // Avanzar muy rápido interrumpe las transiciones animadas del deck; ese aviso no afecta la presentación.
 window.addEventListener('unhandledrejection', function(e){ var r = e.reason; if (r && /transition/i.test(r.message || String(r))) e.preventDefault(); });
-function ready(){ setTimeout(function(){ send({ type: 'ready', info: info() }); }, 60); }
+// Si el marco se cargó oculto o sin tamaño, el deck calcula su escala en cero: se le avisa cada vez que cambia.
+function fit(){ window.dispatchEvent(new Event('resize')); }
+try { new ResizeObserver(function(){ fit(); }).observe(document.documentElement); } catch(x){}
+function ready(){ fit(); setTimeout(function(){ fit(); send({ type: 'ready', info: info() }); }, 60); }
 if (document.readyState === 'complete') ready(); else window.addEventListener('load', ready);
 })();<\/script>`;
 
@@ -123,6 +126,8 @@ export class DeckFrame {
       this.el.contentWindow?.postMessage({ td: 1, id, cmd, ...args }, '*');
     });
   }
+  // Avisa al deck que vuelva a medir su espacio (al mostrarse después de estar oculto).
+  show(on) { const was = this.el.classList.contains('on'); this.el.classList.toggle('on', on); if (on && !was) { this.cmd('resize'); setTimeout(() => this.cmd('resize'), 300); } }
   // Lleva el deck a una diapositiva sin repetir la orden si ya se pidió.
   goto(i, step = 0) {
     const k = JSON.stringify([i, step]);

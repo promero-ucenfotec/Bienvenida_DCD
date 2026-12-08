@@ -54,7 +54,7 @@ export async function host(root, code) {
   function syncWeb() {
     const it = cur(), web = it?.type === 'web' && state.phase === 'slide';
     shell.toggleAttribute('data-web', !!web);
-    for (const f of decks.values()) f.el.classList.toggle('on', !!web && f.src === it.data.src);
+    for (const f of decks.values()) f.show(!!web && f.src === it.data.src);
     if (!web) return;
     const f = deckOf(it), { from, to } = rangeOf(it, f.info?.n), s = state.sub || { i: from, step: 0 };
     const p = f.goto(Math.max(from, Math.min(s.i, to)), s.step);

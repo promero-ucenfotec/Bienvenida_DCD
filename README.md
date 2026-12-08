@@ -30,7 +30,7 @@ En el editor, cada diapositiva tiene el botón **Reemplazar diapositiva**: se el
 
 Además del PDF exportado desde PowerPoint, se puede subir una presentación HTML de un solo archivo (hasta 45 MB) y se presenta con todas sus animaciones. TeachDeck la abre en un marco aislado y la controla con las mismas flechas y el mismo botón «Siguiente».
 
-Para intercalar actividades dentro de la presentación, en el editor se navega la vista previa hasta la diapositiva deseada y se usa **Dividir después de esta diapositiva**; cada bloque puede ajustarse con los campos «Desde» y «Hasta». Mientras se muestra, cada celular indica en qué diapositiva va la pantalla principal: el archivo solo se descarga en los equipos de quienes presentan, para no gastar datos del grupo ni del plan de Supabase.
+Para intercalar actividades dentro de la presentación, en el editor se navega la vista previa hasta la diapositiva deseada y se usa **Dividir después de esta diapositiva**; cada bloque puede ajustarse con los campos «Desde» y «Hasta». Mientras se muestra, cada celular ve la misma presentación sincronizada paso a paso con la pantalla principal, y en horizontal ocupa toda la pantalla. Como cada celular descarga el archivo completo, conviene que pese pocos megas.
 
 Funciona con decks que tienen un objeto global `deck` con pasos internos (como los generados con diapositivas `.slide`), con Reveal.js y, en general, con cualquier deck que avance con las flechas del teclado.
 

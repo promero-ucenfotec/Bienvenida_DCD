@@ -206,6 +206,7 @@ export async function editor(root, pid) {
   };
   async function importHtml(f) {
     if (f.size > 45e6) return toast(`«${f.name}» pesa más de 45 MB. Reducí las imágenes incrustadas y volvé a subirlo.`, 'err');
+    if (f.size > 10e6) toast(`«${f.name}» pesa ${Math.round(f.size / 1e6)} MB y cada celular lo descarga completo. Si podés, reducí las imágenes incrustadas.`);
     const note = toast('Subiendo la presentación HTML…'); note.classList.add('sticky');
     try {
       const head = await f.slice(0, 200000).text();
@@ -277,7 +278,7 @@ export async function editor(root, pid) {
           h('button.btn.soft', { type: 'button', onclick: () => split(it) }, icon('cut', 18), 'Dividir después de esta diapositiva')),
         h('div.field', h('span.lbl', 'Archivo'),
           h('button.btn.ghost', { type: 'button', onclick: () => pick.click() }, icon('swap', 18), 'Reemplazar archivo HTML'), pick,
-          h('p.hint', 'Mientras se muestra, cada celular indica en qué diapositiva va la pantalla principal. El archivo solo se descarga en los equipos de quienes presentan.'))));
+          h('p.hint', 'Se ve a la vez en la pantalla principal y en los celulares, sincronizada paso a paso. Cada celular descarga el archivo, así que conviene que pese pocos megas.'))));
   }
   function split(it) {
     const f = deckOf(it);

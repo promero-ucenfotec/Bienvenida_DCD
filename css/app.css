@@ -504,4 +504,24 @@ button.pad:active { transform: translateY(3px); }
 .p-intro-count b { font: 800 3.2rem/1 var(--display); font-variant-numeric: tabular-nums; }
 .p-web .p-badge { background: #3d4f7a; box-shadow: 0 5px 0 #26324f; }
 .p-web-pos { font-weight: 700; color: var(--text) !important; font-variant-numeric: tabular-nums; }
+/* ---------- celular: presentación HTML sincronizada */
+.p-deck { display: none; padding: 14px 14px 0; }
+.play.deck-mode .p-deck { display: block; }
+.p-deck .deck-frame { display: none; width: 100%; aspect-ratio: 16 / 9; height: auto; border-radius: 12px; visibility: visible; pointer-events: none; box-shadow: 0 14px 30px -18px rgb(23 20 58 / .6); }
+.p-deck .deck-frame.on { display: block; }
+.play.deck-mode .p-body { flex: 0 0 auto; padding-top: 14px; }
+.p-deck-cap { font-weight: 650; color: var(--muted); text-align: center; }
+.p-rotate { display: flex; align-items: center; gap: 14px; background: #fff; border-radius: 16px; padding: 14px 16px; box-shadow: inset 0 0 0 1.5px var(--line); font-size: .95rem; line-height: 1.35; color: var(--muted); text-align: left; }
+.p-rotate b { color: var(--text); }
+.p-rotate-ic { flex: none; width: 26px; height: 40px; border-radius: 6px; border: 3px solid var(--violet); position: relative; animation: rot 2.6s ease-in-out infinite; }
+.p-rotate-ic::after { content: ''; position: absolute; left: 50%; bottom: 3px; width: 6px; height: 2px; margin-left: -3px; border-radius: 2px; background: var(--violet); }
+@keyframes rot { 0%, 30% { transform: rotate(0); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+@media (orientation: landscape) {
+  .p-rotate { display: none; }
+  .play.deck-mode .p-top, .play.deck-mode .p-body { display: none; }
+  .play.deck-mode { min-height: 100dvh; height: 100dvh; }
+  .play.deck-mode .p-deck { flex: 1; min-height: 0; padding: 0; display: grid; place-items: center; background: #000; }
+  .play.deck-mode .p-deck .deck-frame.on { width: auto; height: 100%; max-width: 100%; border-radius: 0; box-shadow: none; }
+  .play.deck-mode .p-nav { padding-block: 6px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

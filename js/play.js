@@ -2,7 +2,7 @@
 import { store, myUid, box } from './store.js';
 import { h, put, icon, toast, fmt } from './ui.js';
 import { TYPES, INTRO, player, solution, problem, isContent, introSecs } from './activities.js';
-import { rangeOf } from './web.js';
+import { DeckFrame, rangeOf } from './web.js';
 
 export async function play(root, code) {
   const name = box.getItem('pulso.name'), email = box.getItem('pulso.email');
@@ -18,7 +18,25 @@ export async function play(root, code) {
   await Promise.all([loadItems(), store.myAnswers(code).then((m) => { mine = m; }).catch(() => {}), store.join(code, name, email).catch(() => {})]);
 
   const scoreEl = h('b', '0'), body = h('div.p-body'), nav = h('nav.p-nav', { hidden: true, 'aria-label': 'Recorrido de la presentación' });
-  root.append(h('div.play', h('header.p-top', h('span.p-name', name), h('span.p-score', scoreEl, ' pts')), body, nav));
+  // Las presentaciones HTML se muestran en un marco que nunca se mueve de lugar: moverlo lo recargaría.
+  const deckBox = h('div.p-deck'), decks = new Map();
+  const shell = h('div.play', h('header.p-top', h('span.p-name', name), h('span.p-score', scoreEl, ' pts')), deckBox, body, nav);
+  root.append(shell);
+  const deckOf = (it) => {
+    const src = it.data.src;
+    if (!decks.has(src)) { const f = new DeckFrame(src, { onInfo: () => syncDeck() }); deckBox.append(f.el); decks.set(src, f); }
+    return decks.get(src);
+  };
+  // Lleva el deck del celular a la misma diapositiva y paso que la pantalla principal.
+  function syncDeck() {
+    const it = items.find((i) => i.id === state.itemId);
+    const live = !browse && it?.type === 'web' && state.phase === 'slide';
+    shell.classList.toggle('deck-mode', live);
+    for (const f of decks.values()) f.show(live && f.src === it.data.src);
+    if (!live) return;
+    const f = deckOf(it), { from, to } = rangeOf(it, f.info?.n || it.data.n), s = state.sub || { i: from, step: 0 };
+    f.goto(Math.max(from, Math.min(s.i, to)), s.step);
+  }
   const total = () => Object.values(mine).reduce((s, r) => s + (r.pts || 0), 0);
   const liveIdx = () => items.findIndex((i) => i.id === state.itemId);
 
@@ -66,6 +84,7 @@ export async function play(root, code) {
   }
 
   // Las presentaciones HTML no se descargan en los celulares: se indica qué muestra la pantalla principal.
+  const rotateTip = () => h('p.p-rotate', h('span.p-rotate-ic', { 'aria-hidden': 'true' }), h('span', h('b', 'Girá el celular'), ' para ver las diapositivas más grandes. Si no gira, activá la rotación automática.'));
   function webCard(it, sub) {
     const n = it.data.n, { from, to } = rangeOf(it, n), i = sub ? Math.max(from, Math.min(sub.i, to)) : null;
     return h('div.p-wait.p-web', h('div.p-badge', icon('web', 34)), h('h2', 'Mirá la pantalla principal'), h('p', it.data.name || 'Presentación'),
@@ -99,7 +118,7 @@ export async function play(root, code) {
     if (browse && (items.findIndex((i) => i.id === browse) < 0 || items.findIndex((i) => i.id === browse) >= liveIdx() || state.phase === 'end')) browse = null;
     const item = items.find((i) => i.id === state.itemId), rec = item && mine[item.id];
     const key = [browse, state.phase, state.itemId, state.startedAt, state.introEnds, item?.type === 'web' ? state.sub?.i : '', !!rec && !TYPES[item?.type]?.continuous, ['board', 'end', 'reveal'].includes(state.phase) ? state.rev : ''].join('|');
-    drawNav();
+    drawNav(); syncDeck();
     if (key === shown) return;
     // Si llega el cierre con una respuesta a medio hacer, se envía tal como está.
     if (current?.draft && current.item && !mine[current.item.id]) { const dr = current.draft(); if (dr) { const it = current.item; current = null; submit(it, dr.value, dr.frac); } }
@@ -114,7 +133,7 @@ export async function play(root, code) {
       const sol = TYPES[it.type].scored && solution(it);
       return set(h('span.p-past', 'Repaso'), h('h2.p-q', it.data.q), verdict(it, mine[it.id]), sol && h('div.p-sol', h('p.eyebrow', 'Respuesta correcta'), sol));
     }
-    if (state.phase === 'lobby') return set(wait(`¡Ya estás dentro, ${name.split(' ')[0]}!`, 'Mirá la pantalla principal. La presentación empieza en un momento.', 'check'));
+    if (state.phase === 'lobby') return set(wait(`¡Ya estás dentro, ${name.split(' ')[0]}!`, 'La presentación empieza en un momento.', 'check'), rotateTip());
     if (state.phase === 'board' || state.phase === 'end') {
       const r = state.board?.ranks?.[uid], end = state.phase === 'end';
       return set(h('div.p-wait.rank', !r && h('p.eyebrow', end ? 'Resultado final' : 'Clasificación'),
@@ -125,7 +144,7 @@ export async function play(root, code) {
     if (!item) return set(wait('Un momento', 'Quien presenta está preparando lo siguiente.', 'clock'));
     markSeen(item.id);
     if (item.type === 'slide') return set(h('div.p-slide', h('img', { src: item.data.src, alt: 'Diapositiva actual' })));
-    if (item.type === 'web') return set(webCard(item, state.sub));
+    if (item.type === 'web') return set(h('p.p-deck-cap', item.data.name || 'Presentación'), rotateTip());
     if (state.phase === 'intro') {
       // La cuenta usa el reloj del celular desde que llega el aviso, por si la hora no coincide con la de quien presenta.
       const total = state.introSecs || introSecs(item), end = Date.now() + Math.min(total, Math.max(1, ((state.introEnds || 0) - Date.now()) / 1000)) * 1000;
@@ -169,6 +188,7 @@ export async function play(root, code) {
     }
   }
 
+  items.forEach((it) => { if (it.type === 'web') deckOf(it); });
   const un = store.watchSession(code, async (s) => {
     const prev = state; state = s;
     if (s.iv !== iv || (s.itemId && !items.some((i) => i.id === s.itemId))) { iv = s.iv; const snap = () => JSON.stringify(items.find((i) => i.id === s.itemId)); const was = snap(); await loadItems().catch(() => {}); if (snap() !== was) shown = ''; }
@@ -178,5 +198,5 @@ export async function play(root, code) {
     draw();
   });
   draw();
-  return () => { un(); clearInterval(tick); };
+  return () => { un(); clearInterval(tick); decks.forEach((f) => f.destroy()); };
 }
